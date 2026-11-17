@@ -93,6 +93,7 @@ function maybeAutoRevise(x) {
     if (!(SV.asked ||= new Set()).has(key)) { SV.asked.add(key); attention(t('ap.reviewNeedsYou', { title: x.title })); }
   }
   if (!window.velo || !r || r.pass || r.dispatched || !r.issues.length) return;
+  if (!Object.keys(x.observe?.files || {}).length) return; // ยังไม่มีไฟล์งาน → ตัวสร้างงานยังไม่เริ่ม ไม่ส่งอะไรเข้าไป
   if (st.autoRevise === false || r.round > (st.maxRounds || 3)) return;
   // ส่งอัตโนมัติเฉพาะเมื่อปัญหายืนยันด้วยโค้ดแล้ว — ถ้ามาจากการตัดสินของโมเดลอย่างเดียว ให้ผู้ใช้กดส่งเอง (กันสั่งแก้ผิดวนซ้ำ)
   if (!r.issues.some(i => i.verified)) return;
@@ -246,4 +247,31 @@ async function autoCopyTick(taskId, st) {
   setTimeout(() => {
     if (COL[taskId] && COL[taskId].secs == null) attention(t('ap.copyYourself'));
   }, 15000);
+}
+
+// ---------- ดูชิ้นงาน: เปิดหน้าเว็บที่สร้างเสร็จเป็นช่องในโปรแกรม (รีเฟรชเองเมื่อไฟล์เปลี่ยน) ----------
+function previewFile(x) {
+  const files = Object.keys(x.observe?.files || {});
+  return files.find(f => /^index\.html?$/i.test(f)) || files.find(f => /\.html?$/i.test(f)) || null;
+}
+
+async function openPreview(x) {
+  const rel = previewFile(x);
+  if (!rel || !x.workspace) return toast(t('pv.none'), true);
+  const url = 'file:///' + encodeURI(`${x.workspace}\\${rel}`.replace(/\\/g, '/'));
+  showView('assistant');
+  const ex = wsFind(x.id, 'preview');
+  if (ex) {
+    WS.active[`task:${x.id}`] = ex.id;
+    wsLayout();
+    velo.web.nav(ex.id, 'reload');
+    return;
+  }
+  await wsAdd({ type: 'web', title: `👁 ${rel}`, url, taskId: x.id, role: 'preview' });
+}
+
+function reloadPreviewIfChanged(prev, fresh) {
+  if (!window.velo || !fresh || prev?.observe?.lastChange === fresh.observe?.lastChange) return;
+  const pv = wsFind(fresh.id, 'preview');
+  if (pv) velo.web.nav(pv.id, 'reload');
 }

@@ -784,3 +784,12 @@ Object.assign(window.I18N.en, {
   'ap.reviewNeedsYou': 'Review of "{title}" has items the supervisor is unsure about — please check and send fixes yourself',
   'ap.done': 'Task "{title}" is done ✅ and passed the supervisor review',
 });
+
+Object.assign(window.I18N.th, {
+  'pv.open': '👁 ดูชิ้นงาน',
+  'pv.none': 'ยังไม่มีไฟล์หน้าเว็บ (.html) ในโฟลเดอร์งาน',
+});
+Object.assign(window.I18N.en, {
+  'pv.open': '👁 Preview',
+  'pv.none': 'No web page (.html) in the workspace yet',
+});

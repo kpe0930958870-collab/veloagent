@@ -252,6 +252,7 @@ function renderTask() {
     b.disabled = false;
   });
   if (x.status === 'building') startWatchPoll();
+  $('#wPreview') && ($('#wPreview').onclick = () => openPreview(x));
   bindSupervisor(x);
 
   // ค้นคว้าผ่านแอป Gemini (กึ่งอัตโนมัติ)
@@ -458,6 +459,7 @@ function renderWatch(x, appName, auto) {
   if (files.length) h += `<div class="file-list">${files.slice(0, 14).map(([k, v]) => `<div><code>${esc(k)}</code><span class="muted">${fmtN(v.size)} B · ${fmtTime(v.mtime)}</span></div>`).join('')}</div>`;
   h += supervisorReviewHtml(x);
   h += `<div class="as-actions">`;
+  if (window.velo && previewFile(x)) h += `<button id="wPreview" class="primary">${t('pv.open')}</button>`;
   if (x.status === 'building') {
     h += `<button id="wSum" class="primary">${t('bd.summarize')}</button>
       <button id="wRelaunch">${t('bd.relaunch', { app: appName })}</button>
@@ -476,7 +478,7 @@ function startWatchPoll() {
     if (!AS.task || AS.task.status !== 'building' || S.view !== 'assistant') { clearInterval(watchPoll); watchPoll = 0; return; }
     if (document.activeElement && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     const fresh = await api(`/api/tasks/${AS.task.id}`).catch(() => null);
-    if (fresh && fresh.updated !== AS.task.updated) { AS.task = fresh; renderTask(); maybeAutoRevise(fresh); }
+    if (fresh && fresh.updated !== AS.task.updated) { reloadPreviewIfChanged(AS.task, fresh); AS.task = fresh; renderTask(); maybeAutoRevise(fresh); }
   }, 15_000);
 }
 
