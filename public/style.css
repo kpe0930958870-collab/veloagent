@@ -405,3 +405,29 @@ body.in-app .task-view .as-meta { font-size: 12.5px; padding: 8px 10px; }
 .img-modal-box { position: relative; max-width: 90vw; max-height: 90vh; display: flex; align-items: center; justify-content: center; }
 .img-modal-box img { max-width: 90vw; max-height: 90vh; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.8); }
 .img-modal-close { position: absolute; top: -14px; right: -14px; background: #262b3d; border: 1px solid var(--line); color: var(--text); border-radius: 50%; width: 28px; height: 28px; cursor: pointer; font-size: 14px; display: grid; place-items: center; }
+
+/* เมนู "✨ สร้าง" ในช่องแชท (create.js) */
+.composer-box { position: relative; }
+.cr-btn { font-size: 13px; padding: 4px 10px !important; border-radius: 999px; }
+.cr-menu { position: absolute; left: 8px; bottom: calc(100% + 8px); z-index: 50; width: min(560px, calc(100vw - 32px)); max-height: 62vh; overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.cr-head { font-weight: 600; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px; }
+.cr-cat { margin-top: 8px; }
+.cr-cat-t { font-size: 12px; color: var(--muted); margin: 0 0 4px 2px; }
+.cr-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; }
+.cr-item { display: flex; gap: 8px; align-items: flex-start; text-align: left; padding: 7px 9px; border-radius: 10px; background: #151b27; border: 1px solid transparent; }
+.cr-item:hover { border-color: #4b5bdc; background: #1a2133; }
+.cr-item b { display: block; font-size: 13px; font-weight: 600; }
+.cr-item small { display: block; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.cr-item .cr-ic { font-size: 18px; line-height: 1.2; }
+.cr-item.off { opacity: .45; cursor: not-allowed; }
+.cr-item.off:hover { border-color: transparent; background: #151b27; }
+.cr-chip { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px; padding: 3px 6px 3px 10px; border-radius: 999px; font-size: 12.5px;
+  background: #24306b; color: #dfe5ff; width: fit-content; }
+.cr-chip.bad { background: #5a1f24; }
+.cr-chip .cr-x { padding: 0 6px; background: transparent; border: none; font-size: 12px; }
+.cr-pv { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.6); display: grid; place-items: center; }
+.cr-pv-box { width: min(1100px, 94vw); height: 86vh; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.cr-pv-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.cr-pv-bar .spacer { flex: 1; }
+.cr-pv iframe { flex: 1; border: 0; background: #fff; width: 100%; }
