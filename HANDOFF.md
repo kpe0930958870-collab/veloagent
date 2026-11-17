@@ -232,3 +232,5 @@ preload.cjs → window.velo.{web,term,dock,apps,clip,app,reset}  (เฉพา�
 - escalate: ข้อ 🤖 ที่ qwen ว่าไม่ผ่าน → Gemini (role 'judge', ไม่ใช้ Claude) ตัดสินซ้ำด้วยไฟล์เต็ม
 - ผู้คุมเรียนรู้: repo.index.supervisorLessons ← "ดีแล้ว งานเสร็จ" (ok) / ผู้ใช้กดส่งแก้เอง (fix); lessonsFor() ใส่ตัวอย่างที่ใกล้เคียงใน prompt
 - ยังไม่ได้ทดสอบจริง: Antigravity IDE เป็นตัวสร้าง (dock + kickoff) ในงานจริง
+- ⚠ รีสตาร์ต VeloAgent จากหน้าต่าง Claude Code เคยทำให้ตัวแปร CLAUDECODE / CLAUDE_CODE_* หลุดเข้าไป → Claude Code ในช่องไม่บันทึกประวัติ ("Transcript saving is off") — ตอนนี้ electron/main.js ล้างให้ตอนเริ่ม
+- เปิด Claude Code ของงานเดิมซ้ำ: ถ้ามีประวัติ (~/.claude/projects/<โฟลเดอร์งาน>/*.jsonl) จะใช้ --continue คุยต่อจากเดิม

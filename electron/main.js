@@ -14,6 +14,16 @@ const ORIGIN = 'http://127.0.0.1:4790';
 const PART = 'persist:velo-web'; // ที่เก็บการล็อกอินของช่องเว็บ (แยกจากข้อมูล VeloAgent)
 
 process.env.VELO_EMBEDDED = '1';
+
+// ล้างตัวแปรของ "เซสชัน Claude Code ที่เปิด VeloAgent ขึ้นมา" (เช่น ตอนรีสตาร์ตจากหน้าต่าง Claude Code)
+// ถ้าหลุดเข้าไป Claude Code ในช่องจะคิดว่าเป็นเซสชันลูก → ไม่บันทึกประวัติแชท (ย้อนกลับมาแก้ต่อไม่ได้) และเชื่อมไปหาเซสชันอื่น
+// เก็บไว้เฉพาะค่าตั้งค่าที่ผู้ใช้ตั้งเอง เช่น CLAUDE_CODE_GIT_BASH_PATH, CLAUDE_CODE_USE_*
+for (const k of Object.keys(process.env)) {
+  if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AGENT_SDK_VERSION)$/.test(k) ||
+      (/^CLAUDE_CODE_/.test(k) && !/^CLAUDE_CODE_(GIT_BASH_PATH|USE_|MAX_OUTPUT_TOKENS|API_KEY_HELPER|DISABLE_|SKIP_)/.test(k))) {
+    delete process.env[k];
+  }
+}
 app.setAppUserModelId('VeloAgent');
 
 if (!app.requestSingleInstanceLock()) {
