@@ -431,3 +431,17 @@ body.in-app .task-view .as-meta { font-size: 12.5px; padding: 8px 10px; }
 .cr-pv-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .cr-pv-bar .spacer { flex: 1; }
 .cr-pv iframe { flex: 1; border: 0; background: #fff; width: 100%; }
+.codeblock .bar { min-height: 30px; flex-wrap: wrap; }
+.codeblock .bar button { line-height: 1.5; }
+.codeblock.code-folded pre { display: none; }
+.svg-show { padding: 14px; display: flex; justify-content: center;
+  background: repeating-conic-gradient(#2a2f3a 0% 25%, #1f232c 0% 50%) 50% / 20px 20px; }
+.svg-show img { max-width: min(100%, 420px); max-height: 420px; cursor: zoom-in; }
+.img-ed { height: auto; max-height: 90vh; }
+.ie-body { display: flex; gap: 12px; padding: 12px; min-height: 0; flex-wrap: wrap; }
+.ie-stage { flex: 1 1 420px; min-height: 300px; display: grid; place-items: center; border-radius: 10px; padding: 10px;
+  background: repeating-conic-gradient(#cfd4dc 0% 25%, #ffffff 0% 50%) 50% / 20px 20px; }
+.ie-stage canvas { max-width: 100%; max-height: 68vh; }
+.ie-side { flex: 0 1 240px; display: flex; flex-direction: column; gap: 10px; }
+.ie-side label { display: flex; flex-direction: column; gap: 4px; }
+.ie-view { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }

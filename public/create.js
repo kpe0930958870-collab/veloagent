@@ -25,6 +25,8 @@ const CREATE_CATS = [
     { id: 'python', icon: '🐍', need: 3, out: 'A complete runnable Python script in a ```python code block, with comments and how to run it.' },
   ] },
   { id: 'visual', icon: '🎨', items: [
+    { id: 'simpleimg', icon: '🖼️', need: 4, out: 'A SIMPLE flat-style illustration as a single ```svg code block: at most about 15 shapes, solid flat colors only (no gradients, filters, shadows or patterns), clean thick outlines, one centered subject, NO background rectangle (transparent background), viewBox="0 0 512 512", no text unless asked, no external references. Reply with one short sentence and the code block only.' },
+    { id: 'bgremove', icon: '✂️', need: 0, action: 'bgtool' },
     { id: 'svg', icon: '✏️', need: 4, out: 'A vector illustration as a single ```svg code block (valid standalone SVG with viewBox, no external references).' },
     { id: 'diagram', icon: '🧭', need: 4, out: 'A diagram (flowchart/architecture/wiring) as a single ```svg code block: clear boxes, arrows, readable labels, valid standalone SVG with viewBox.' },
     { id: 'image', icon: '🖼️', need: 'gen:image' },
@@ -85,6 +87,7 @@ function toggleCreateMenu(force) {
     if (!r.ok) { toast(r.why, true); return; }
     toggleCreateMenu(false);
     if (item.action === 'assistant') return sendToAssistant();
+    if (item.action === 'bgtool') return pickImageForEditor();
     CREATE.sel = item;
     renderCreateChip();
     $('#input').focus();
@@ -152,7 +155,163 @@ function addPreviewButtons(root = document) {
     pv.dataset.pv = b.dataset.copy;
     pv.textContent = t('cr.preview');
     bar.insertBefore(pv, b);
+    if (kind !== 'svg') return;
+    // SVG: แสดงเป็นภาพทันที + พับโค้ดไว้ (แสดงผ่าน <img> จึงไม่มีสคริปต์ทำงาน)
+    const block = bar.closest('.codeblock');
+    const code = S.codes.get(+b.dataset.copy).code;
+    if (!/<\/svg>\s*$/i.test(code.trim())) return; // ยังพิมพ์ไม่จบ (กำลังสตรีม)
+    const show = document.createElement('div');
+    show.className = 'svg-show';
+    show.innerHTML = `<img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(code)}">`;
+    block.insertBefore(show, block.querySelector('pre'));
+    block.classList.add('code-folded');
+    const edit = document.createElement('button');
+    edit.dataset.edit = b.dataset.copy;
+    edit.textContent = t('cr.editImg');
+    bar.insertBefore(edit, pv);
+    const tog = document.createElement('button');
+    tog.dataset.fold = '1';
+    tog.textContent = t('cr.showCode');
+    bar.insertBefore(tog, b);
   });
+}
+
+// ---------- ตัวแก้ภาพ: ลบพื้นหลัง (ทำในเครื่องทั้งหมด ไม่ส่งภาพออกไปไหน) ----------
+function pickImageForEditor() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*,.svg';
+  inp.onchange = () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => openImageEditor(r.result, f.name.replace(/\.\w+$/, ''));
+    r.readAsDataURL(f);
+  };
+  inp.click();
+}
+
+// ลบพื้นหลังแบบ "เติมสีจากขอบภาพ": หาสีพื้นหลังจากขอบ แล้วลามเข้าไปเฉพาะพิกเซลที่สีใกล้เคียง (เหมาะกับภาพพื้นเรียบ/ภาพกราฟิก)
+function removeBackground(img, tol) {
+  const { width: w, height: h, data: d } = img;
+  const at = (x, y) => (y * w + x) * 4;
+  // สีพื้นหลัง = สีที่พบบ่อยที่สุดตามขอบภาพ (ปัดเป็นกลุ่มสี)
+  const counts = new Map();
+  const edge = [];
+  for (let x = 0; x < w; x++) edge.push([x, 0], [x, h - 1]);
+  for (let y = 1; y < h - 1; y++) edge.push([0, y], [w - 1, y]);
+  let clear = 0;
+  for (const [x, y] of edge) {
+    const i = at(x, y);
+    if (d[i + 3] < 16) { clear++; continue; }
+    const k = (d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  if (clear > edge.length * 0.6) return { done: 0, already: true };
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!top) return { done: 0 };
+  // ค่าเฉลี่ยสีจริงของกลุ่มที่พบบ่อยสุด
+  let r = 0, g = 0, b = 0, n = 0;
+  for (const [x, y] of edge) {
+    const i = at(x, y);
+    if (d[i + 3] >= 16 && (d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4) === top[0]) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  }
+  r /= n; g /= n; b /= n;
+  const dist = i => Math.sqrt((d[i] - r) ** 2 + (d[i + 1] - g) ** 2 + (d[i + 2] - b) ** 2);
+  const lim = tol * 4.4; // 0–100 → ระยะสี 0–440
+  const seen = new Uint8Array(w * h);
+  const stack = [];
+  for (const [x, y] of edge) { const p = y * w + x; if (d[p * 4 + 3] < 16 || dist(p * 4) <= lim) { stack.push(p); seen[p] = 1; } }
+  let done = 0;
+  while (stack.length) {
+    const p = stack.pop();
+    const i = p * 4;
+    const dd = dist(i);
+    // ขอบนุ่ม: ใกล้เกณฑ์ให้โปร่งแสงบางส่วน ลดขอบหยัก
+    d[i + 3] = dd > lim * 0.7 ? Math.min(d[i + 3], Math.round(255 * (dd - lim * 0.7) / (lim * 0.3))) : 0;
+    done++;
+    const x = p % w, y = (p / w) | 0;
+    for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
+      if (q < 0 || seen[q]) continue;
+      seen[q] = 1;
+      if (d[q * 4 + 3] < 16 || dist(q * 4) <= lim) stack.push(q);
+    }
+  }
+  return { done };
+}
+
+// SVG ที่ตั้ง width="100%" ไม่มีขนาดพิกเซลจริง → อ่านขนาดจาก viewBox แล้วกำหนดเป็นตัวเลข
+function svgSized(src) {
+  const m = /^data:image\/svg\+xml[^,]*,(.*)$/s.exec(src);
+  if (!m) return src;
+  let code = decodeURIComponent(m[1]);
+  const vb = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(code);
+  const w = vb ? +vb[1] : 512, h = vb ? +vb[2] : 512;
+  code = code.replace(/<svg\b([^>]*)>/i, (all, attrs) => `<svg${attrs.replace(/\s(width|height)\s*=\s*["'][^"']*["']/gi, '')} width="${w}" height="${h}">`);
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(code)}`;
+}
+
+function openImageEditor(src, name = 'velo-image') {
+  src = svgSized(src);
+  const wrap = document.createElement('div');
+  wrap.className = 'cr-pv';
+  wrap.innerHTML = `<div class="cr-pv-box img-ed"><div class="cr-pv-bar"><b>${t('cr.editTitle')}</b><span class="spacer"></span><button data-a="close">✕</button></div>
+    <div class="ie-body"><div class="ie-stage"><canvas></canvas></div>
+      <div class="ie-side">
+        <button class="primary" data-a="bg">${t('cr.bgRemove')}</button>
+        <label class="small-text">${t('cr.bgTol')} <b class="ie-tolv">30</b><input type="range" min="2" max="80" value="30" class="ie-tol"></label>
+        <button data-a="undo">${t('cr.undo')}</button>
+        <div class="ie-view"><span class="small-text muted">${t('cr.viewBg')}</span>
+          <button data-bgv="check" class="small-btn">▦</button><button data-bgv="#ffffff" class="small-btn">⬜</button><button data-bgv="#111111" class="small-btn">⬛</button></div>
+        <button data-a="png">${t('cr.dlPng')}</button>
+        <small class="muted">${t('cr.bgNote')}</small>
+      </div></div></div>`;
+  const cv = wrap.querySelector('canvas');
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const hist = [];
+  const img = new Image();
+  img.onload = () => {
+    // SVG ไม่มีขนาดพิกเซลจริง → วาดที่ 1024px; ภาพทั่วไปจำกัดด้านยาวสุด 2048px
+    const isSvg = /^data:image\/svg/.test(src);
+    const base = Math.max(img.naturalWidth || 512, img.naturalHeight || 512);
+    const scale = isSvg ? 1024 / base : Math.min(1, 2048 / base);
+    cv.width = Math.round((img.naturalWidth || 512) * scale);
+    cv.height = Math.round((img.naturalHeight || 512) * scale);
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  };
+  img.onerror = () => toast(t('cr.imgFail'), true);
+  img.src = src;
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  const tol = wrap.querySelector('.ie-tol');
+  tol.oninput = () => { wrap.querySelector('.ie-tolv').textContent = tol.value; };
+  wrap.onclick = e => {
+    const v = e.target.closest('[data-bgv]')?.dataset.bgv;
+    if (v) { wrap.querySelector('.ie-stage').style.background = v === 'check' ? '' : v; return; }
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (e.target === wrap || a === 'close') return close();
+    if (a === 'bg') {
+      const data = ctx.getImageData(0, 0, cv.width, cv.height);
+      hist.push(ctx.getImageData(0, 0, cv.width, cv.height));
+      if (hist.length > 10) hist.shift();
+      const r = removeBackground(data, +tol.value);
+      if (r.already) { hist.pop(); return toast(t('cr.bgAlready')); }
+      if (!r.done) { hist.pop(); return toast(t('cr.bgNone'), true); }
+      ctx.putImageData(data, 0, 0);
+      toast(t('cr.bgDone'));
+    }
+    if (a === 'undo') { const h = hist.pop(); if (h) ctx.putImageData(h, 0, 0); }
+    if (a === 'png') {
+      cv.toBlob(b => {
+        const url = URL.createObjectURL(b);
+        const l = document.createElement('a');
+        l.href = url; l.download = `${name}.png`; l.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }, 'image/png');
+    }
+  };
+  document.body.appendChild(wrap);
 }
 
 function openCodePreview(id) {
@@ -205,6 +364,24 @@ function openCodePreview(id) {
   // ปุ่มพรีวิว: ใส่ให้กล่องโค้ดที่มีอยู่และที่เพิ่มเข้ามาใหม่
   const box = $('#messages');
   new MutationObserver(() => addPreviewButtons(box)).observe(box, { childList: true, subtree: true });
-  box.addEventListener('click', e => { const p = e.target.closest('[data-pv]'); if (p) openCodePreview(p.dataset.pv); });
+  box.addEventListener('click', e => {
+    const p = e.target.closest('[data-pv]');
+    if (p) return openCodePreview(p.dataset.pv);
+    const ed = e.target.closest('[data-edit]');
+    if (ed) {
+      const code = S.codes.get(+ed.dataset.edit)?.code || '';
+      return openImageEditor(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code)}`);
+    }
+    const f = e.target.closest('[data-fold]');
+    if (f) {
+      const blk = f.closest('.codeblock');
+      blk.classList.toggle('code-folded');
+      f.textContent = t(blk.classList.contains('code-folded') ? 'cr.showCode' : 'cr.hideCode');
+      return;
+    }
+    // คลิกภาพ SVG ในแชท → เปิดตัวแก้ภาพ
+    const im = e.target.closest('.svg-show img');
+    if (im) openImageEditor(im.src);
+  });
   addPreviewButtons(box);
 })();

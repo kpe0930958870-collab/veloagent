@@ -987,3 +987,23 @@ Object.assign(window.I18N.en, {
   'cr.ph.webpage': 'What the page is about and its sections…', 'cr.ph.arduino': 'Board, sensors, pins and what it should do…', 'cr.ph.python': 'What the script should do…',
   'cr.ph.svg': 'What to draw and in what style…', 'cr.ph.diagram': 'Diagram of what, with which steps/parts…',
 });
+Object.assign(window.I18N.th, {
+  'cr.it.simpleimg': 'ภาพง่ายๆ (สไตล์แฟลต)', 'cr.hint.simpleimg': 'รายละเอียดน้อย พื้นโปร่งใส โหลดเป็น PNG ได้', 'cr.ph.simpleimg': 'อยากได้ภาพอะไร เช่น แมวสีส้มนั่งยิ้ม…',
+  'cr.it.bgremove': 'ลบพื้นหลังรูปภาพ', 'cr.hint.bgremove': 'เลือกรูปในเครื่อง ทำในเครื่อง ไม่ส่งออก',
+  'cr.editImg': '✂️ ลบพื้นหลัง', 'cr.showCode': '</> ดูโค้ด', 'cr.hideCode': '</> ซ่อนโค้ด',
+  'cr.editTitle': '🖼️ แก้ภาพ', 'cr.bgRemove': '✂️ ลบพื้นหลัง', 'cr.bgTol': 'ความแรงในการลบ', 'cr.undo': '↶ ย้อนกลับ',
+  'cr.viewBg': 'ดูบนพื้น:', 'cr.dlPng': '⬇ ดาวน์โหลด PNG (พื้นโปร่งใส)',
+  'cr.bgNote': 'เหมาะกับภาพพื้นเรียบสีเดียว เช่น ภาพกราฟิก/โลโก้/ภาพถ่ายฉากเรียบ ถ้าลบไม่หมดให้เพิ่มความแรงแล้วกดอีกครั้ง ถ้าลบเกินกดย้อนกลับ',
+  'cr.bgDone': 'ลบพื้นหลังแล้ว', 'cr.bgAlready': 'ภาพนี้พื้นหลังโปร่งใสอยู่แล้ว — กดดาวน์โหลด PNG ได้เลย', 'cr.bgNone': 'หาพื้นหลังไม่เจอ — ลองเพิ่มความแรงในการลบ',
+  'cr.imgFail': 'เปิดภาพนี้ไม่ได้',
+});
+Object.assign(window.I18N.en, {
+  'cr.it.simpleimg': 'Simple image (flat style)', 'cr.hint.simpleimg': 'Few details, transparent, PNG download', 'cr.ph.simpleimg': 'What to draw, e.g. a smiling orange cat…',
+  'cr.it.bgremove': 'Remove image background', 'cr.hint.bgremove': 'Pick a local image; stays on this PC',
+  'cr.editImg': '✂️ Remove background', 'cr.showCode': '</> Show code', 'cr.hideCode': '</> Hide code',
+  'cr.editTitle': '🖼️ Edit image', 'cr.bgRemove': '✂️ Remove background', 'cr.bgTol': 'Strength', 'cr.undo': '↶ Undo',
+  'cr.viewBg': 'View on:', 'cr.dlPng': '⬇ Download PNG (transparent)',
+  'cr.bgNote': 'Works best on plain single-color backgrounds (graphics, logos, studio photos). Raise the strength and click again if some remains; undo if too much is removed',
+  'cr.bgDone': 'Background removed', 'cr.bgAlready': 'This image is already transparent — just download the PNG', 'cr.bgNone': 'No background found — try a higher strength',
+  'cr.imgFail': 'Cannot open this image',
+});
