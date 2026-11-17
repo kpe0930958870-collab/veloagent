@@ -107,7 +107,7 @@ function nextStep(x) {
   if (last && !last.pass && !last.dispatched) {
     return last.issues.some(i => i.verified)
       ? { kind: 'wait', text: t('g.sendingFix'), btn: `<button class="g-act" data-g="sendFix">${t('sv.send')}</button>` }
-      : { kind: 'do', text: t('g.checkIssues'), btn: `<button class="primary g-act" data-g="sendFix">${t('sv.send')}</button>` };
+      : { kind: 'do', text: t('g.checkIssues'), btn: `<button class="primary g-act" data-g="finish">${t('g.btn.goodEnough')}</button> <button class="g-act" data-g="sendFix">${t('sv.send')}</button>` };
   }
   if (!files) return { kind: 'wait', text: t('g.noFilesYet', { app }) };
   return { kind: 'wait', text: t('g.reviewSoon') };
@@ -115,6 +115,10 @@ function nextStep(x) {
 
 function guideHtml(x) {
   const n = nextStep(x);
+  // ปุ่มดูชิ้นงานอยู่ในกล่องตลอดเมื่อมีไฟล์แล้ว — ดูเองก่อนตัดสินใจส่งแก้ (ประหยัดโทเคน)
+  if (x.status === 'building' && previewFile(x) && !String(n.btn || '').includes('data-g="preview"')) {
+    n.btn = `<button class="g-act" data-g="preview">${t('pv.open')}</button>` + (n.btn ? ' ' + n.btn : '');
+  }
   const icon = n.kind === 'do' ? '👉' : n.kind === 'ok' ? '✅' : '⏳';
   return `${stepperHtml(x)}<div id="nextStep" class="next-step ${n.kind}"><div class="ns-title">${icon} ${t(n.kind === 'do' ? 'g.youDo' : n.kind === 'ok' ? 'g.ok' : 'g.wait')}</div>
     <div class="ns-text">${n.text}</div>${n.btn ? `<div class="ns-actions">${n.btn}</div>` : ''}</div>`;

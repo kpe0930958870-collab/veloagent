@@ -817,7 +817,7 @@ Object.assign(window.I18N.th, {
   'g.dock': 'ในช่อง <b>{app}</b> ด้านขวา: ตรวจว่า brief ถูกวางและส่งแล้ว (ถ้ายังไม่เห็น ให้คลิกช่องพิมพ์ กด Ctrl+V แล้ว Enter) จากนั้นคุยกับ {app} ต่อได้ตามต้องการ',
   'g.fixing': 'ส่งรายการแก้รอบที่ {n} ให้ <b>{app}</b> แล้ว กำลังรอแก้ไข — ผู้คุมจะตรวจซ้ำเองเมื่อไฟล์หยุดเปลี่ยน',
   'g.sendingFix': 'ผู้คุมพบจุดที่ต้องแก้ กำลังส่งรายการแก้ให้ตัวสร้างงาน…',
-  'g.checkIssues': 'ผู้คุมพบจุดที่ไม่แน่ใจ (🤖) อ่านผลตรวจด้านล่าง ถ้าเห็นด้วยกดปุ่มนี้เพื่อส่งให้แก้',
+  'g.checkIssues': 'ผู้คุมตัวเล็กไม่แน่ใจบางข้อ (🤖 อาจตัดสินผิดได้) — <b>กด "ดูชิ้นงาน" ก่อน</b> ถ้าหน้าเว็บดีแล้วกด "ดีแล้ว งานเสร็จ" ได้เลย ไม่ต้องเสียโทเคนส่งแก้ ถ้าเห็นว่ามีปัญหาจริงค่อยกด "ส่งให้แก้"',
   'g.noFilesYet': '<b>{app}</b> ยังไม่ได้สร้างไฟล์ — รอสักครู่ (ถ้าช่องด้านขวาเงียบนาน ให้คลิกในช่องดูว่ารออะไรอยู่)',
   'g.reviewSoon': 'มีไฟล์งานแล้ว ผู้คุมจะตรวจเองประมาณ 2 นาทีหลังไฟล์หยุดเปลี่ยน (หรือกด "ตรวจงานตอนนี้" ด้านล่าง)',
   'g.passed': 'ผู้คุมตรวจผ่านแล้ว! กดดูชิ้นงาน ถ้าพอใจกด "งานเสร็จแล้ว"',
@@ -825,6 +825,7 @@ Object.assign(window.I18N.th, {
   'g.btn.enter': '⏎ กด Enter ให้',
   'g.btn.allowAll': '✔ อนุญาตทั้งหมด',
   'g.btn.yes': '✔ ตอบ Yes ให้',
+  'g.btn.goodEnough': '✅ ดีแล้ว งานเสร็จ',
   'g.term.exited': '<b>{app}</b> ปิดไปแล้ว (เช่น ตอบ "No" ที่หน้าถามความไว้ใจโฟลเดอร์) — กดปุ่มนี้เพื่อเปิดใหม่ แล้วงานจะเริ่มต่อเอง',
   'g.cantFind': 'หาตัวเลือก "Yes" บนหน้าจอไม่เจอ — คลิกในช่องแล้วใช้ลูกศร ↑↓ เลือก Yes แล้วกด Enter เอง',
 });
@@ -850,7 +851,7 @@ Object.assign(window.I18N.en, {
   'g.dock': 'In the <b>{app}</b> pane: check that the brief was pasted and sent (if not, click the input, press Ctrl+V and Enter), then keep chatting as needed',
   'g.fixing': 'Fix list round {n} sent to <b>{app}</b> — the supervisor re-reviews once files stop changing',
   'g.sendingFix': 'The supervisor found issues — sending the fix list to the builder…',
-  'g.checkIssues': 'The supervisor is unsure about some items (🤖). Read the review below; if you agree, click to send the fixes',
+  'g.checkIssues': 'The small supervisor is unsure about some items (🤖 — it can be wrong). <b>Preview first</b>; if it looks good click "Good enough — done" and save tokens; send fixes only for real problems',
   'g.noFilesYet': '<b>{app}</b> has not created files yet — wait a moment (if the pane is quiet for long, click it to see what it is waiting for)',
   'g.reviewSoon': 'Files are there. The supervisor reviews about 2 minutes after they stop changing (or click "Review now" below)',
   'g.passed': 'Review passed! Preview the result; if you are happy, click "Mark as done"',
@@ -858,6 +859,7 @@ Object.assign(window.I18N.en, {
   'g.btn.enter': '⏎ Press Enter for me',
   'g.btn.allowAll': '✔ Allow all',
   'g.btn.yes': '✔ Answer Yes',
+  'g.btn.goodEnough': '✅ Good enough — done',
   'g.term.exited': '<b>{app}</b> has closed (e.g. "No" was chosen on the folder-trust question) — click to open it again; work resumes by itself',
   'g.cantFind': 'Could not find the "Yes" option on screen — click the pane, pick Yes with ↑↓ and press Enter',
 });
