@@ -104,40 +104,19 @@ function renderTask() {
     $('#tDel').onclick = deleteTask;
     return;
   }
-  h += `<div class="as-meta">
-      <div><b>${t('as.deliverable')}:</b> ${esc(p.deliverable)}</div>
-      <div><b>${t('as.audience')}:</b> ${esc(p.audience)}</div>
-      ${p.deadline ? `<div><b>${t('as.deadline')}:</b> ${esc(p.deadline)}</div>` : ''}
+  // ---- การ์ดสรุปสั้นๆ: ทำอะไร ให้ใคร ใครสร้าง ----
+  h += `<div class="as-summary">
+      <div>📦 <b>${t('as.deliverable')}:</b> ${esc(p.deliverable)}</div>
+      ${p.audience ? `<div>👥 <b>${t('as.audience')}:</b> ${esc(p.audience)}</div>` : ''}
+      ${p.deadline ? `<div>⏰ <b>${t('as.deadline')}:</b> ${esc(p.deadline)}</div>` : ''}
+      <div class="row"><b>🛠 ${t('as.builder')}</b><select id="tBuilder" ${editable ? '' : 'disabled'}>
+        ${['claude-code', 'antigravity', 'claude-desktop', 'gemini-app', 'chat'].map(b => `<option value="${b}" ${b === p.builder ? 'selected' : ''}>${t('builder.' + b)}</option>`).join('')}
+      </select></div>${p.builderWhy ? `<div class="muted small-text">💡 ${esc(p.builderWhy)}</div>` : ''}
     </div>`;
   if (p.questions?.length && editable) h += `<div class="as-q"><b>❓ ${t('as.questions')}</b><ul>${p.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>`;
-
   h += autoPilotBannerHtml(x);
-  h += supervisorPlanHtml(x);
-  h += `<h3>${t('as.plan')} <small class="muted">${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</small></h3><div class="steps">`;
-  p.steps.forEach((s, i) => {
-    const role = ROLE_OF[s.kind];
-    const who = s.by || (role ? (S.st.roles || {})[role] : t('builder.' + p.builder));
-    h += `<div class="step st-${s.status}" data-id="${s.id}">
-      <div class="step-top"><span class="ic">${STEP_ICON[s.status] || '⬜'}</span><b>${i + 1}. ${t('kind.' + s.kind)}</b> — ${esc(s.title)}
-        <span class="who">${esc(who || '')}</span>
-        ${editable && !['brief', 'build'].includes(s.kind) ? `<button class="ghost small danger rm" title="${esc(t('as.removeStep'))}">✕</button>` : ''}</div>
-      ${editable ? `<textarea class="detail" rows="2">${esc(s.detail)}</textarea>` : (s.detail ? `<div class="muted small-text">${esc(s.detail)}</div>` : '')}
-      ${s.error ? `<div class="bad small-text">${esc(s.error)}</div>` : ''}
-      ${s.output && s.kind !== 'brief' ? `<details><summary>${t('as.output')}</summary><div class="bubble">${md(s.output)}</div></details>` : ''}
-    </div>`;
-  });
-  h += `</div>`;
 
-  h += `<div class="row"><b>${t('as.builder')}</b><select id="tBuilder" ${editable ? '' : 'disabled'}>
-      ${['claude-code', 'antigravity', 'claude-desktop', 'gemini-app', 'chat'].map(b => `<option value="${b}" ${b === p.builder ? 'selected' : ''}>${t('builder.' + b)}</option>`).join('')}
-    </select></div>${p.builderWhy ? `<div class="muted small-text">💡 ${esc(p.builderWhy)}</div>` : ''}`;
-
-  h += `<div class="as-actions">`;
-  if (editable) h += `<button id="tApprove" class="primary">${t('as.approve')}</button>`;
-  if (x.status === 'running') h += `<button id="tStop" class="ghost">${t('as.stop')}</button>`;
-  if (x.status === 'failed' || x.status === 'stopped') h += `<button id="tResume" class="primary">${t('as.resume')}</button>`;
-  h += `<button id="tDel" class="ghost danger">${t('as.delete')}</button></div>`;
-
+  // ---- ค้นคว้าผ่านแอป Gemini (เป็นขั้นที่ต้องทำ จึงแสดงเต็ม) ----
   if (x.status === 'waiting_user' && x.manual) {
     h += `<div class="manual-box">
       <h3>🔎 ${t('man.title')}</h3>
@@ -150,8 +129,7 @@ function renderTask() {
       <div class="as-actions">
         <button id="mOpen" class="primary">${t(window.velo ? 'auto.openGemini' : 'man.open')}</button>
         ${window.velo ? `<button id="mFetch">${t('auto.fetchNow')}</button>` : ''}
-        <button id="mCopy">${t('man.copy')}</button>
-        <button id="mFolder">${t('as.openFolder')}</button>
+        <button id="mCopy" class="small-btn">${t('man.copy')}</button>
       </div>
       <details><summary>${t('man.showPrompt')}</summary><pre class="prompt-pre">${esc(x.manual.prompt)}</pre></details>
       <textarea id="mResult" rows="8" placeholder="${esc(t('man.pastePh'))}"></textarea>
@@ -162,31 +140,52 @@ function renderTask() {
     </div>`;
   }
 
+  const appName = t('builder.' + p.builder);
+  const auto = ['claude-code', 'antigravity'].includes(p.builder);
+  // ---- ช่วงสร้างงาน: กล่องเฝ้าดูชิ้นงาน + ผลตรวจ ----
+  if (x.status === 'building' || x.status === 'done') h += renderWatch(x, appName, auto);
+
+  // ---- รายละเอียด (พับไว้ เปิดเองเฉพาะตอนที่ต้องอ่าน) ----
+  const r = p.review;
+  if (r) {
+    h += `<details class="fold" ${editable ? 'open' : ''}><summary>🛡️ ${t('sv.planTitle')} <b>${r.score}/10</b>
+      <span class="pill ${r.verdict === 'ok' ? 'approved' : 'pending'}">${t(r.verdict === 'ok' ? 'sv.ok' : 'sv.improve')}</span></summary>${supervisorPlanHtml(x)}</details>`;
+  }
+  h += `<details class="fold" ${editable || x.status === 'running' ? 'open' : ''}><summary>📋 ${t('as.plan')} <span class="muted small-text">${t('as.foldSteps', { n: p.steps.length })} · ${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</span></summary><div class="steps">`;
+  p.steps.forEach((st, i) => {
+    const role = ROLE_OF[st.kind];
+    const who = st.by || (role ? (S.st.roles || {})[role] : t('builder.' + p.builder));
+    h += `<div class="step st-${st.status}" data-id="${st.id}">
+      <div class="step-top"><span class="ic">${STEP_ICON[st.status] || '⬜'}</span><b>${i + 1}. ${t('kind.' + st.kind)}</b> — ${esc(st.title)}
+        <span class="who">${esc(who || '')}</span>
+        ${editable && !['brief', 'build'].includes(st.kind) ? `<button class="ghost small danger rm" title="${esc(t('as.removeStep'))}">✕</button>` : ''}</div>
+      ${editable ? `<textarea class="detail" rows="2">${esc(st.detail)}</textarea>` : (st.detail ? `<div class="muted small-text">${esc(st.detail)}</div>` : '')}
+      ${st.error ? `<div class="bad small-text">${esc(st.error)}</div>` : ''}
+      ${st.output && st.kind !== 'brief' ? `<details><summary>${t('as.output')}</summary><div class="bubble">${md(st.output)}</div></details>` : ''}
+    </div>`;
+  });
+  h += `</div></details>`;
+
   if (x.files && Object.keys(x.files).length) {
     const tabs = [...Object.keys(x.files), 'sources'];
     if (!tabs.includes(AS.tab)) AS.tab = tabs[0];
-    const appName = t('builder.' + p.builder);
-    const auto = ['claude-code', 'antigravity'].includes(p.builder);
-    h += `<div class="ready-box">`;
-    if (x.status === 'ready' && p.builder !== 'chat') {
-      h += `<div class="launch">
-        <button id="tLaunch" class="small-btn">▶ ${t('bd.launch', { app: appName })}</button>
-        <div class="muted small-text">${auto ? t('bd.autoNote', { app: appName }) : t('bd.pasteNote', { app: appName })}</div>
-      </div>`;
-    }
-    if (x.status === 'building' || x.status === 'done') h += renderWatch(x, appName, auto);
-    h += `<div class="as-actions">
-        ${p.builder === 'chat' ? `<button id="tHandoff" class="primary">${t('as.handoff')}</button>` : `<button id="tHandoff">${t('as.handoff')}</button>`}
-        <button id="tFolder">${t('as.openFolder')}</button>
-        <button id="tCopy">${t('as.copyBrief')}</button>
-      </div>
-      ${x.workspace ? `<div class="muted small-text">${t('as.workspace')}: <code>${esc(x.workspace)}</code></div>` : ''}
+    h += `<details class="fold" id="foldFiles" ${AS.filesOpen ? 'open' : ''}><summary>📄 ${t('as.foldFiles')}</summary>
       <div class="tabs">${tabs.map(tb => `<button class="tab ${tb === AS.tab ? 'active' : ''}" data-tab="${tb}">${tb === 'sources' ? t('as.sources', { n: x.research.sources.length }) : tb}</button>`).join('')}</div>
       <div class="tab-body bubble">${AS.tab === 'sources'
         ? `<ol>${x.research.sources.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join('')}</ol>`
         : md(x.files[AS.tab])}</div>
-    </div>`;
+    </details>`;
   }
+
+  // ---- แถบเครื่องมือเล็ก (ปุ่มหลักอยู่ในกล่อง "ตอนนี้ต้องทำอะไร" แล้ว) ----
+  h += `<div class="as-tools">`;
+  if (x.status === 'ready' && p.builder !== 'chat' && !window.velo) h += `<button id="tLaunch" class="small-btn">▶ ${t('bd.launch', { app: appName })}</button>`;
+  if (x.status === 'running') h += `<button id="tStop" class="small-btn">${t('as.stop')}</button>`;
+  if (x.workspace) h += `<button id="tFolder" class="small-btn" title="${esc(x.workspace)}">${t('as.openFolder')}</button>`;
+  if (x.files?.['brief.md']) h += `<button id="tCopy" class="small-btn">${t('as.copyBrief')}</button>`;
+  if (x.files?.['brief.md'] && p.builder !== 'chat' && x.status !== 'running') h += `<button id="tHandoff" class="small-btn">${t('as.handoff')}</button>`;
+  h += `<span class="spacer"></span><button id="tDel" class="small-btn danger">${t('as.delete')}</button></div>`;
+
 
   h += `<details class="as-log" ${x.status === 'running' ? 'open' : ''}><summary>${t('as.log')}</summary>
     ${x.log.map(e => `<div><span class="muted">${fmtTime(e.ts)}</span> ${esc(logText(e))}</div>`).join('')}
@@ -208,7 +207,8 @@ function renderTask() {
   $('#tHandoff') && ($('#tHandoff').onclick = handoffTask);
   $('#tFolder') && ($('#tFolder').onclick = async () => { const r = await api(`/api/tasks/${x.id}/open-folder`, { method: 'POST' }); if (!r.ok) toast(t('as.noFolder'), true); });
   $('#tCopy') && ($('#tCopy').onclick = async () => { await navigator.clipboard.writeText(x.files['brief.md'] || ''); toast(t('copied')); });
-  v.querySelectorAll('.tab').forEach(b => b.onclick = () => { AS.tab = b.dataset.tab; renderTask(); });
+  v.querySelectorAll('.tab').forEach(b => b.onclick = () => { AS.tab = b.dataset.tab; AS.filesOpen = true; renderTask(); });
+  $('#foldFiles') && ($('#foldFiles').ontoggle = e => { AS.filesOpen = e.target.open; });
 
   // เฟส 3: เปิดโปรแกรม / เฝ้าดู
   const launch = async () => {
@@ -269,7 +269,6 @@ function renderTask() {
       toast(r.ok ? t('man.opened') : t('man.noApp'), !r.ok);
     };
     $('#mCopy').onclick = async () => { await copyPrompt(); toast(t('copied')); };
-    $('#mFolder').onclick = () => api(`/api/tasks/${x.id}/open-folder`, { method: 'POST' });
     $('#mSubmit').onclick = async () => {
       const text = $('#mResult').value.trim();
       if (!text) return toast(t('man.needPaste'), true);
