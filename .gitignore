@@ -1,0 +1,14 @@
+# ไลบรารี (ติดตั้งใหม่ได้ด้วย npm install)
+node_modules/
+
+# log / ไฟล์ชั่วคราว
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# ห้ามมีความลับในโฟลเดอร์นี้ — กันพลาดไว้อีกชั้น
+secrets.dat
+settings.json
+*.key
+.env

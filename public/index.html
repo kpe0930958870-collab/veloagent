@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VeloAgent</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor/xterm.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand"><img src="/icon.png" alt=""><span>VeloAgent</span></div>
+    <button id="newChatBtn" class="primary wide" data-i18n="newChat"></button>
+    <div class="side-head">
+      <span data-i18n="projects"></span>
+      <button id="newProjectBtn" class="ghost small" data-i18n-title="newProjectTitle">＋</button>
+    </div>
+    <div id="projectList" class="scroll"></div>
+    <nav class="side-nav">
+      <button data-view="chat" class="nav active" data-i18n="nav.chat"></button>
+      <button data-view="assistant" class="nav" data-i18n="nav.assistant"></button>
+      <button data-view="workspace" class="nav" data-i18n="nav.workspace"></button>
+      <button data-view="artifacts" class="nav" data-i18n="nav.artifacts"></button>
+      <button data-view="memory" class="nav"><span data-i18n="nav.memory"></span> <span id="pendingBadge" class="badge hidden"></span></button>
+      <button data-view="settings" class="nav" data-i18n="nav.settings"></button>
+    </nav>
+    <div id="toolsBar" class="tools-bar app-only">
+      <div class="side-head"><span data-i18n="tools.title"></span></div>
+      <div id="toolsGrid" class="tools-grid"></div>
+    </div>
+    <div id="storageInfo" class="storage-info"></div>
+  </aside>
+
+  <main>
+    <!-- CHAT -->
+    <section id="view-chat" class="view">
+      <header class="topbar">
+        <div class="crumb"><span id="crumbProject"></span> › <span id="chatTitle" data-i18n-title="renameHint"></span></div>
+        <div class="top-actions">
+          <button id="learnBtn" class="ghost" data-i18n="learn" data-i18n-title="learnTitle"></button>
+          <button id="deleteChatBtn" class="ghost danger" data-i18n-title="deleteChat">🗑</button>
+        </div>
+      </header>
+      <div id="messages" class="messages"></div>
+      <div class="composer">
+        <div class="composer-box">
+          <textarea id="input" rows="1" data-i18n-ph="inputPh"></textarea>
+          <div class="composer-row">
+            <select id="modelSelect" data-i18n-title="modelTitle"></select>
+            <span id="composerHint" class="hint"></span>
+            <button id="stopBtn" class="ghost hidden" data-i18n="stop"></button>
+            <button id="sendBtn" class="primary" data-i18n="send"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SMART ASSISTANT -->
+    <section id="view-assistant" class="view hidden">
+      <header class="topbar">
+        <div class="crumb"><span data-i18n="as.title"></span> — <span id="asProject"></span></div>
+        <div class="top-actions">
+          <select id="taskSelect" class="task-select"></select>
+          <button id="newTaskBtn" class="primary" data-i18n="as.new"></button>
+          <span class="app-only adders compact">
+            <button data-add="aistudio" class="app-btn " title="AI Studio"><img src="/icons/aistudio.png" alt=""><span>AI Studio</span></button>
+            <button data-add="powershell" class="app-btn " title="Terminal"><img src="/icons/terminal.png" alt=""><span>Terminal</span></button>
+            <button data-add="url" class="app-btn" data-i18n-title="ws.addUrl"><span>＋</span></button>
+            <button data-add="slides" class="app-btn mode-toggle" data-i18n-title="ws.toggleMode"><span>▦</span></button>
+          </span>
+          <button id="panelToggle" class="ghost app-only" data-i18n-title="as.togglePanel">◧</button>
+        </div>
+      </header>
+      <div class="as-split">
+        <div id="taskView" class="task-view scroll"></div>
+        <div id="asPaneHost" class="ws-wrap app-only"></div>
+      </div>
+    </section>
+
+    <!-- WORKSPACE (ช่องแอปทั้งหมดในหน้าต่างเดียว) -->
+    <section id="view-workspace" class="view hidden">
+      <header class="topbar">
+        <div class="crumb" data-i18n="ws.title"></div>
+        <div id="wsToolbar" class="top-actions adders">
+            <button data-add="aistudio" class="app-btn " title="AI Studio"><img src="/icons/aistudio.png" alt=""><span>AI Studio</span></button>
+            <button data-add="powershell" class="app-btn " title="Terminal"><img src="/icons/terminal.png" alt=""><span>Terminal</span></button>
+          <button data-add="url" class="app-btn"><span data-i18n="ws.addUrl"></span></button>
+          <button data-add="slides" class="app-btn mode-toggle" data-i18n-title="ws.toggleMode"><span>▦</span></button>
+        </div>
+      </header>
+      <div id="wsPaneHost" class="ws-wrap">
+        <div id="wsGrid" class="ws-grid"></div>
+        <div id="wsStrip" class="ws-strip hidden"></div>
+        <div id="wsEmpty" class="ws-empty"><div class="empty"></div></div>
+      </div>
+    </section>
+
+    <!-- ARTIFACTS -->
+    <section id="view-artifacts" class="view hidden">
+      <header class="topbar"><div class="crumb"><span data-i18n="art.title"></span> — <span id="artProject"></span></div></header>
+      <div class="split">
+        <div id="artifactList" class="list scroll"></div>
+        <div id="artifactView" class="artifact-view"></div>
+      </div>
+    </section>
+
+    <!-- MEMORY -->
+    <section id="view-memory" class="view hidden">
+      <header class="topbar">
+        <div class="crumb" data-i18n="mem.title"></div>
+        <div class="top-actions"><button id="addMemoryBtn" class="ghost" data-i18n="mem.add"></button></div>
+      </header>
+      <div class="pad scroll">
+        <p class="muted" data-i18n-html="mem.intro"></p>
+        <div id="memoryList"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view hidden">
+      <header class="topbar"><div class="crumb" data-i18n="set.title"></div></header>
+      <div class="pad scroll settings">
+        <div class="card app-only" id="localCard"></div>
+        <div class="card">
+          <h3 data-i18n="set.lang"></h3>
+          <div class="row"><b data-i18n="set.uiLang"></b>
+            <select id="uiLang"><option value="th">ไทย</option><option value="en">English</option></select>
+          </div>
+          <div class="row"><b data-i18n="set.replyLang"></b>
+            <select id="replyLang">
+              <option value="auto" data-i18n="reply.auto"></option>
+              <option value="th" data-i18n="reply.th"></option>
+              <option value="en" data-i18n="reply.en"></option>
+            </select>
+          </div>
+          <small class="muted" data-i18n="set.replyHelp"></small>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="set.conn"></h3>
+          <div class="row"><b data-i18n="set.claude"></b><span id="stClaude"></span></div>
+          <div class="row"><b data-i18n="set.agy"></b><span id="stAgy"></span></div>
+          <div class="row col">
+            <b data-i18n="set.geminiKey"></b>
+            <div class="inline">
+              <input id="geminiKey" type="password" placeholder="AIza…" autocomplete="off">
+              <button id="saveGeminiKey" class="primary" data-i18n="set.saveKey"></button>
+              <button id="delGeminiKey" class="ghost danger" data-i18n="delete"></button>
+            </div>
+            <small class="muted" data-i18n="set.keyHelp"></small>
+          </div>
+          <button id="refreshConn" class="ghost" data-i18n="set.refresh"></button>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="set.work"></h3>
+          <div class="row"><b data-i18n="set.defaultModel"></b><select id="defaultModel"></select></div>
+          <div class="row"><b data-i18n="set.researchVia"></b>
+            <select id="researchVia">
+              <option value="gemini-app" data-i18n="rv.gemini-app"></option>
+              <option value="auto" data-i18n="rv.auto"></option>
+            </select>
+          </div>
+          <div class="row"><b data-i18n="set.failover"></b><input id="failover" type="checkbox"></div>
+          <div class="row"><b data-i18n="set.cooldown"></b><input id="cooldown" type="number" min="1" max="600" style="width:90px"></div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="set.storage"></h3>
+          <div id="stStorage" class="row"></div>
+          <div id="driveConnectBox">
+            <p class="muted" data-i18n-html="drive.intro"></p>
+            <details>
+              <summary data-i18n="drive.howto"></summary>
+              <ol>
+                <li data-i18n-html="drive.s1"></li>
+                <li data-i18n-html="drive.s2"></li>
+                <li data-i18n-html="drive.s3"></li>
+                <li data-i18n-html="drive.s4"></li>
+                <li data-i18n-html="drive.s5"></li>
+              </ol>
+            </details>
+            <div class="inline">
+              <input id="driveClientId" placeholder="Client ID">
+              <input id="driveClientSecret" type="password" placeholder="Client Secret">
+              <button id="driveConnect" class="primary" data-i18n="drive.connect"></button>
+            </div>
+            <div id="driveLink" class="muted"></div>
+          </div>
+          <button id="driveDisconnect" class="ghost danger hidden" data-i18n="drive.disconnect"></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+  <script src="/assistant.js"></script>
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <script src="/workspace.js"></script>
+  <script src="/tools.js"></script>
+  <script src="/supervisor.js"></script>
+</body>
+</html>
