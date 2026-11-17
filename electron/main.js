@@ -1,5 +1,5 @@
 // VeloAgent — โปรแกรมหลัก (Electron): เซิร์ฟเวอร์เดิม + หน้าต่างเดียว + ช่องเว็บ (WebContentsView) + ช่อง Terminal (node-pty)
-import { app, BrowserWindow, WebContentsView, ipcMain, session, shell, clipboard, screen, desktopCapturer } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, session, shell, clipboard, screen, desktopCapturer, Notification } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import pty from '@lydell/node-pty';
@@ -82,6 +82,7 @@ app.whenReady().then(async () => {
   win.webContents.on('did-finish-load', () => { win.webContents.setZoomFactor(1); win.webContents.setVisualZoomLevelLimits(1, 1); });
   win.loadURL(`${ORIGIN}/`);
   win.on('closed', () => { win = null; });
+  win.on('focus', () => win.flashFrame(false));
   // หน้าต่างแอปที่ Dock ไว้ ไหลตาม VeloAgent
   for (const ev of ['move', 'resize', 'restore', 'maximize', 'unmaximize']) win.on(ev, () => { dock.suspended = false; dock.reapplyAll(); });
   win.on('minimize', () => { dock.suspended = true; dock.hideAll(); });
@@ -296,6 +297,14 @@ ipcMain.handle('dock:open', async (e, id, opts) => {
 });
 
 ipcMain.handle('dock:close', (e, id) => { if (trusted(e)) dock.release(id); });
+const COMBOS = { copyLast: [0x11, 0x10, 0x43] }; // Ctrl+Shift+C
+ipcMain.handle('dock:combo', (e, id, name) => (trusted(e) && COMBOS[name] ? dock.combo(id, COMBOS[name]) : false));
+// เรียกผู้ใช้: ไอคอนบนแถบงานกะพริบ + แจ้งเตือนของ Windows
+ipcMain.handle('app:attention', (e, title, body) => {
+  if (!trusted(e) || !win) return;
+  if (!win.isFocused()) win.flashFrame(true);
+  try { if (Notification.isSupported()) new Notification({ title: title || 'VeloAgent', body: body || '', icon: path.join(ROOT, 'public', 'icon.png') }).show(); } catch { /* ignore */ }
+});
 ipcMain.handle('app:reset', e => {
   if (!trusted(e)) return false;
   dock.releaseAll();

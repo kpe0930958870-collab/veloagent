@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('velo', {
   },
   app: {
     openIde: dir => ipcRenderer.invoke('app:openIde', dir),
+    attention: (title, body) => ipcRenderer.invoke('app:attention', title, body),
   },
   dock: {
     open: (id, opts) => ipcRenderer.invoke('dock:open', id, opts),
@@ -27,6 +28,7 @@ contextBridge.exposeInMainWorld('velo', {
     paste: (id, text, autoSend) => ipcRenderer.invoke('dock:paste', id, text, autoSend),
     capture: id => ipcRenderer.invoke('dock:capture', id),
     zoom: (id, action) => ipcRenderer.invoke('dock:zoom', id, action),
+    combo: (id, name) => ipcRenderer.invoke('dock:combo', id, name),
     onGone: cb => ipcRenderer.on('dock:gone', (_e, id) => cb(id)),
     onSurface: cb => ipcRenderer.on('dock:surface', (_e, id) => cb(id)),
   },

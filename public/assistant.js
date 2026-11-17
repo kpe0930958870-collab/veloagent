@@ -47,6 +47,7 @@ async function createTask() {
     await loadState();
     renderAssistant();
     renderTask();
+    maybeAutoApprove(task);
   } catch (e) {
     toast(e.message, true);
     b.disabled = false;
@@ -108,6 +109,7 @@ function renderTask() {
     </div>`;
   if (p.questions?.length && editable) h += `<div class="as-q"><b>❓ ${t('as.questions')}</b><ul>${p.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>`;
 
+  h += autoPilotBannerHtml(x);
   h += supervisorPlanHtml(x);
   h += `<h3>${t('as.plan')} <small class="muted">${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</small></h3><div class="steps">`;
   p.steps.forEach((s, i) => {
@@ -390,6 +392,7 @@ function startCollect(taskId) {
     if (!pane || Date.now() - st.started > 30 * 60_000) { stopCollect(taskId); return; }
     if (pane.type === 'dock') {
       // แอปตัวจริงอ่านหน้าแชทไม่ได้ → รอให้ผู้ใช้กด "คัดลอก" ใต้คำตอบ แล้วรับจากคลิปบอร์ด
+      autoCopyTick(taskId, st).catch(() => {});
       const txt = (await velo.clip.read()) || '';
       if (st.clipBase === undefined) { st.clipBase = txt; st.msg = t('auto.waitingCopy'); setCollectMsg(taskId); return; }
       const prompt = AS.task?.id === taskId ? AS.task.manual?.prompt : null;

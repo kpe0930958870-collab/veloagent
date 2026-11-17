@@ -33,8 +33,14 @@ const observer = new Observer(() => repo, task => assistant.save(task));
 observer.onIdle = async task => {
   if (settings.autoReview === false || !assistant.localModel()) return;
   const last = (task.reviews || []).at(-1);
-  if (last?.pass || (task.reviews || []).length >= (settings.maxRounds || 3) + 1) return;
-  await assistant.reviewWork(task);
+  if ((task.reviews || []).length >= (settings.maxRounds || 3) + 3) return; // กันวนไม่รู้จบ
+  void last;
+  const review = await assistant.reviewWork(task);
+  // โหมดอัตโนมัติ: ตรวจผ่าน → ปิดงาน แล้วสกัดบทเรียน (ความจำยังรอผู้ใช้อนุมัติ)
+  if (settings.autoPilot && review.pass && task.status === 'building') {
+    assistant.finish(task);
+    assistant.learnFromTask(task).catch(e => log('auto learn', e.message));
+  }
 };
 const running = new Map(); // chatId -> AbortController
 let oauthPending = null;
@@ -412,7 +418,7 @@ async function handle(req, res) {
   // ----- settings -----
   if (p === '/api/settings' && req.method === 'POST') {
     const b = await readBody(req);
-    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport']) if (b[k] !== undefined) settings[k] = b[k];
+    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore']) if (b[k] !== undefined) settings[k] = b[k];
     saveSettings(settings);
     return json(res, 200, { ok: true });
   }

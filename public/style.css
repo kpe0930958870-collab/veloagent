@@ -342,3 +342,6 @@ body.in-app .task-view .as-meta { font-size: 12.5px; padding: 8px 10px; }
 .math-block .katex-display { margin: 6px 0; }
 
 .mem-export-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--muted); margin-right: 6px; }
+
+.ap-banner { border: 1px solid #3b4f8a; background: #111a2e; border-radius: 10px; padding: 7px 12px; margin: 10px 0; font-size: 13px; }
+.ap-banner button { margin-left: 6px; }

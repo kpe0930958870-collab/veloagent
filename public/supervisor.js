@@ -84,6 +84,14 @@ async function dispatchRevision(x, review, verifiedOnly = false) {
 function maybeAutoRevise(x) {
   const st = S.st?.settings || {};
   const r = x?.reviews?.at(-1);
+  if (st.autoPilot && x?.status === 'done' && !SV.doneNotified?.has(x.id)) {
+    (SV.doneNotified ||= new Set()).add(x.id);
+    attention(t('ap.done', { title: x.title }));
+  }
+  if (st.autoPilot && r && !r.pass && !r.issues.some(i => i.verified) && !r.dispatched) {
+    const key = `${x.id}:r${r.round}`;
+    if (!(SV.asked ||= new Set()).has(key)) { SV.asked.add(key); attention(t('ap.reviewNeedsYou', { title: x.title })); }
+  }
   if (!window.velo || !r || r.pass || r.dispatched || !r.issues.length) return;
   if (st.autoRevise === false || r.round > (st.maxRounds || 3)) return;
   // ส่งอัตโนมัติเฉพาะเมื่อปัญหายืนยันด้วยโค้ดแล้ว — ถ้ามาจากการตัดสินของโมเดลอย่างเดียว ให้ผู้ใช้กดส่งเอง (กันสั่งแก้ผิดวนซ้ำ)
@@ -152,4 +160,90 @@ async function renderLocalSettings() {
     } catch (e) { status.textContent = e.message; }
     b.disabled = false;
   };
+}
+
+// ---------- โหมดอัตโนมัติเต็มรูปแบบ ----------
+function attention(body) { if (window.velo) velo.app.attention('VeloAgent', body); }
+
+// หลังวางแผน: แผนผ่านเกณฑ์ → นับถอยหลัง 10 วิแล้วอนุมัติแทน / ไม่ผ่าน → เรียกผู้ใช้มาตรวจ
+function maybeAutoApprove(x) {
+  const st = S.st?.settings || {};
+  if (!window.velo || !st.autoPilot || x?.status !== 'awaiting') return;
+  const r = x.plan?.review;
+  const ok = r && r.verdict === 'ok' && r.score >= (st.autoApproveScore || 7) && !(x.plan.questions || []).length;
+  if (!ok) {
+    attention(t('ap.needYou', { title: x.title, n: r ? r.score : '-' }));
+    return;
+  }
+  clearInterval(SV.apTimer);
+  SV.ap = { taskId: x.id, secs: 10 };
+  const tick = () => {
+    const el = document.getElementById('apBanner');
+    if (el) el.innerHTML = `🤖 ${t('ap.countdown', { n: SV.ap.secs })} <button id="apCancel" class="small">${t('ap.cancel')}</button>`;
+    const c = document.getElementById('apCancel');
+    if (c) c.onclick = () => { clearInterval(SV.apTimer); SV.ap = null; el.textContent = t('ap.cancelled'); };
+  };
+  tick();
+  SV.apTimer = setInterval(async () => {
+    if (!SV.ap) return clearInterval(SV.apTimer);
+    SV.ap.secs--;
+    tick();
+    if (SV.ap.secs > 0) return;
+    clearInterval(SV.apTimer);
+    const id = SV.ap.taskId;
+    SV.ap = null;
+    if (AS.task?.id === id && AS.task.status === 'awaiting') approveTask();
+  }, 1000);
+}
+
+function autoPilotBannerHtml(x) {
+  if (!S.st?.settings?.autoPilot || x.status !== 'awaiting') return '';
+  return `<div id="apBanner" class="ap-banner">🤖 ${t('ap.on')}</div>`;
+}
+
+// การ์ดตั้งค่า: เพิ่มสวิตช์โหมดอัตโนมัติ
+const _renderLocalSettings = renderLocalSettings;
+renderLocalSettings = async function () {
+  await _renderLocalSettings();
+  const box = $('#localCard');
+  if (!box) return;
+  const st = S.st.settings;
+  box.insertAdjacentHTML('beforeend', `<div class="row"><b>${t('ap.toggle')}</b><input id="apOn" type="checkbox" ${st.autoPilot ? 'checked' : ''}></div>
+    <div class="row"><b>${t('ap.score')}</b><input id="apScore" type="number" min="1" max="10" value="${st.autoApproveScore || 7}" style="width:80px"></div>
+    <small class="muted">${t('ap.help')}</small>`);
+  const save = body => api('/api/settings', { method: 'POST', body }).then(loadState);
+  $('#apOn').onchange = e => save({ autoPilot: e.target.checked });
+  $('#apScore').onchange = e => save({ autoApproveScore: Math.max(1, Math.min(10, +e.target.value || 7)) });
+};
+
+// เฝ้าดูภาพหน้าจอของแอป Gemini จนคำตอบนิ่ง แล้วส่งปุ่มลัดคัดลอกคำตอบล่าสุด (เฉพาะโหมดอัตโนมัติ)
+async function imgDiff(a, b) {
+  const load = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+  const [ia, ib] = await Promise.all([load(a), load(b)]);
+  if (!ia || !ib) return 1;
+  const c = document.createElement('canvas');
+  c.width = 96; c.height = 60;
+  const g = c.getContext('2d');
+  g.drawImage(ia, 0, 0, 96, 60); const da = g.getImageData(0, 0, 96, 60).data;
+  g.drawImage(ib, 0, 0, 96, 60); const db = g.getImageData(0, 0, 96, 60).data;
+  let sum = 0;
+  for (let i = 0; i < da.length; i += 4) sum += Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
+  return sum / (96 * 60 * 3 * 255);
+}
+
+async function autoCopyTick(taskId, st) {
+  if (!S.st?.settings?.autoPilot || st.copySent) return;
+  const pane = wsFind(taskId, 'research');
+  if (!pane || pane.type !== 'dock') return;
+  if (Date.now() - st.started < 20000) return; // ให้เวลา Gemini เริ่มตอบ
+  const img = await velo.dock.capture(pane.id);
+  if (!img) return;
+  if (st.lastImg && (await imgDiff(st.lastImg, img)) < 0.004) st.still = (st.still || 0) + 1; else st.still = 0;
+  st.lastImg = img;
+  if (st.still < 3) return; // หน้าจอนิ่ง ~9 วินาที = ตอบเสร็จแล้ว
+  st.copySent = Date.now();
+  await velo.dock.combo(pane.id, 'copyLast');
+  setTimeout(() => {
+    if (COL[taskId] && COL[taskId].secs == null) attention(t('ap.copyYourself'));
+  }, 15000);
 }

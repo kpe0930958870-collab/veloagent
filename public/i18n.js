@@ -757,3 +757,30 @@ Object.assign(window.I18N.en, {
   'mem.exported': 'Exported {n} memories to {apps} (only the VeloAgent section — your own text is untouched)',
   'mem.exportNone': 'No approved memories yet — nothing to export',
 });
+
+Object.assign(window.I18N.th, {
+  'ap.toggle': '🤖 โหมดอัตโนมัติเต็มรูปแบบ (ผู้คุมอนุมัติแผนแทน → เดินงานจนตรวจผ่าน → ปิดงานเอง)',
+  'ap.score': 'คะแนนประเมินแผนขั้นต่ำที่ผู้คุมจะอนุมัติแทน (เต็ม 10)',
+  'ap.help': 'ระบบจะเรียกคุณ (ไอคอนกะพริบ + แจ้งเตือน Windows) เมื่อแผนไม่ผ่านเกณฑ์, ต้องกดคัดลอกคำตอบ Gemini เอง, ผลตรวจที่ต้องให้คุณตัดสิน และเมื่องานเสร็จ',
+  'ap.on': 'โหมดอัตโนมัติเปิดอยู่ — ถ้าผู้คุมให้แผนผ่านเกณฑ์ จะอนุมัติแทนคุณ',
+  'ap.countdown': 'ผู้คุมจะอนุมัติแผนและเริ่มทำงานแทนคุณใน {n} วินาที',
+  'ap.cancel': 'ยกเลิก (ขอตรวจเอง)',
+  'ap.cancelled': 'ยกเลิกการอนุมัติอัตโนมัติแล้ว — ตรวจแผนแล้วกดอนุมัติเองได้',
+  'ap.needYou': 'แผน "{title}" ต้องให้คุณตรวจก่อน (ผู้คุมให้ {n}/10)',
+  'ap.copyYourself': 'Gemini ตอบเสร็จแล้ว — กดปุ่ม "คัดลอก" ใต้คำตอบในแอป Gemini เพื่อให้งานเดินต่อ',
+  'ap.reviewNeedsYou': 'ผลตรวจงาน "{title}" มีข้อที่ผู้คุมไม่แน่ใจ — กรุณาตรวจแล้วกดส่งให้แก้เอง',
+  'ap.done': 'งาน "{title}" เสร็จแล้ว ✅ ผ่านการตรวจของผู้คุม',
+});
+Object.assign(window.I18N.en, {
+  'ap.toggle': '🤖 Full auto mode (supervisor approves plans → runs until review passes → closes the task)',
+  'ap.score': 'Minimum plan score for auto-approval (out of 10)',
+  'ap.help': 'You are called (taskbar flash + Windows notification) when a plan misses the bar, the Gemini answer must be copied manually, a review needs your judgment, and when a task is done',
+  'ap.on': 'Auto mode is on — plans that pass the supervisor bar are approved for you',
+  'ap.countdown': 'The supervisor will approve this plan and start in {n} s',
+  'ap.cancel': 'Cancel (I will review)',
+  'ap.cancelled': 'Auto-approval cancelled — review the plan and approve it yourself',
+  'ap.needYou': 'Plan "{title}" needs your review (supervisor score {n}/10)',
+  'ap.copyYourself': 'Gemini finished — click "Copy" under the answer in the Gemini app to continue',
+  'ap.reviewNeedsYou': 'Review of "{title}" has items the supervisor is unsure about — please check and send fixes yourself',
+  'ap.done': 'Task "{title}" is done ✅ and passed the supervisor review',
+});

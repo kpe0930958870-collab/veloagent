@@ -401,6 +401,16 @@ export class Dock {
 
   hwndOf(paneId) { return this.docks.get(paneId)?.hwnd; }
 
+  // ส่งปุ่มลัดผสม เช่น Ctrl+Shift+C (คัดลอกคำตอบล่าสุดของ Gemini) — ส่งเฉพาะเมื่อแอปอยู่ด้านหน้าจริง
+  async combo(paneId, vks) {
+    const d = this.docks.get(paneId);
+    if (!d || !IsWindow(d.hwnd) || !d.visible) return false;
+    if (!(await focusWindow(d.hwnd))) return false;
+    for (const vk of vks) keybd_event(vk, 0, 0, 0);
+    for (const vk of [...vks].reverse()) keybd_event(vk, 0, 0x2, 0);
+    return true;
+  }
+
   // ---------- ซูมหน้าตาของแอป ----------
   // แอปจัดหน้าตามความกว้างของตัวเอง ช่องแคบ = หน้าตาแบบจอเล็ก → ย่อการแสดงผลให้แอป "เห็น" ความกว้างเท่าจอเต็ม
   // Electron (Claude, Gemini): 1 ขั้น ≈ ×0.913 รีเซ็ต Ctrl+0 / VS Code (Antigravity IDE): 1 ขั้น ≈ ×0.833 รีเซ็ต Ctrl+Numpad0
