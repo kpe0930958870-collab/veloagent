@@ -770,6 +770,10 @@ Object.assign(window.I18N.th, {
   'ap.copyYourself': 'Gemini ตอบเสร็จแล้ว — กดปุ่ม "คัดลอก" ใต้คำตอบในแอป Gemini เพื่อให้งานเดินต่อ',
   'ap.reviewNeedsYou': 'ผลตรวจงาน "{title}" มีข้อที่ผู้คุมไม่แน่ใจ — กรุณาตรวจแล้วกดส่งให้แก้เอง',
   'ap.done': 'งาน "{title}" เสร็จแล้ว ✅ ผ่านการตรวจของผู้คุม',
+  'rt.toggle': '🧭 เลือกตัวสร้างตามความยากของงาน',
+  'rt.help': 'ผู้คุมในเครื่องประเมินความยาก → Claude วางแผน → งานง่ายให้ Antigravity (Gemini) สร้าง, งานซับซ้อนให้ Claude Code สร้างจนจบ (งานเอกสาร/แชทใช้แอปตามแผน) เปลี่ยนตัวสร้างเองได้ในหน้าแผนก่อนอนุมัติ',
+  'es.toggle': '⚖️ ให้ Gemini ตัดสินซ้ำข้อที่ผู้คุมในเครื่องไม่แน่ใจ',
+  'es.help': 'ผู้คุมเรียนรู้จากการตัดสินใจของคุณ: กด "ดีแล้ว งานเสร็จ" = ข้อ 🤖 นั้นเข้มเกินไป / กด "ส่งให้แก้" = ทักถูก — เรียนไปแล้ว {n} ข้อ',
 });
 Object.assign(window.I18N.en, {
   'ap.toggle': '🤖 Full auto mode (supervisor approves plans → runs until review passes → closes the task)',
@@ -783,6 +787,10 @@ Object.assign(window.I18N.en, {
   'ap.copyYourself': 'Gemini finished — click "Copy" under the answer in the Gemini app to continue',
   'ap.reviewNeedsYou': 'Review of "{title}" has items the supervisor is unsure about — please check and send fixes yourself',
   'ap.done': 'Task "{title}" is done ✅ and passed the supervisor review',
+  'rt.toggle': '🧭 Pick the builder by task difficulty',
+  'rt.help': 'The local supervisor rates difficulty → Claude plans → simple tasks are built by Antigravity (Gemini), complex ones end-to-end by Claude Code (documents/chat keep the planned app). You can change the builder on the plan before approving',
+  'es.toggle': '⚖️ Let Gemini re-judge items the local supervisor is unsure about',
+  'es.help': 'The supervisor learns from you: "Good enough — done" = that 🤖 item was too strict / "Send fixes" = it was right — {n} lessons so far',
 });
 
 Object.assign(window.I18N.th, {

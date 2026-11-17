@@ -103,12 +103,13 @@ async function publicState() {
     catalog: engine.catalog(),
     projects: repo.index.projects,
     tasks: [...(repo.index.tasks || [])].sort((a, b) => b.updated - a.updated),
-    roles: { controller: assistant.roleLabel('controller'), research: assistant.roleLabel('research'), writer: assistant.roleLabel('writer'), supervisor: assistant.roleLabel('supervisor') },
+    roles: { planner: assistant.roleLabel('planner'), controller: assistant.roleLabel('controller'), research: assistant.roleLabel('research'), writer: assistant.roleLabel('writer'), supervisor: assistant.roleLabel('supervisor') },
     local: { installed: ollama.installed, available: ollama.available, models: ollama.models, model: assistant.localModel() },
     workspaceRoot: WORKSPACE_ROOT,
     geminiApp: findGeminiApp(),
     apps: detectApps(),
     chats: [...repo.index.chats].sort((a, b) => b.updated - a.updated),
+    supervisorLessons: (repo.index.supervisorLessons || []).length,
   };
 }
 
@@ -353,7 +354,12 @@ async function handle(req, res) {
     if (seg[3] === 'revised' && req.method === 'POST') {
       const { round, verifiedOnly } = await readBody(req);
       const r = (task.reviews || []).find(x => x.round === round);
-      if (r) { r.dispatched = Date.now(); assistant.addLog(task, `revised:${round}`); assistant.save(task); }
+      if (r) {
+        r.dispatched = Date.now();
+        assistant.addLog(task, `revised:${round}`);
+        if (!verifiedOnly) assistant.recordVerdict(task, r, 'fix'); // ผู้ใช้กดส่งแก้เอง → ข้อ 🤖 ทักถูก
+        assistant.save(task);
+      }
       return json(res, 200, { ok: true, message: r ? assistant.revisionMessage(task, r, Boolean(verifiedOnly)) : '' });
     }
     if (seg[3] === 'learn' && req.method === 'POST') { const added = await assistant.learnFromTask(task); return json(res, 200, { added }); }
@@ -421,7 +427,7 @@ async function handle(req, res) {
   // ----- settings -----
   if (p === '/api/settings' && req.method === 'POST') {
     const b = await readBody(req);
-    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore']) if (b[k] !== undefined) settings[k] = b[k];
+    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore', 'autoRoute', 'escalate']) if (b[k] !== undefined) settings[k] = b[k];
     saveSettings(settings);
     return json(res, 200, { ok: true });
   }

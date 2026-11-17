@@ -211,8 +211,14 @@ renderLocalSettings = async function () {
   const st = S.st.settings;
   box.insertAdjacentHTML('beforeend', `<div class="row"><b>${t('ap.toggle')}</b><input id="apOn" type="checkbox" ${st.autoPilot ? 'checked' : ''}></div>
     <div class="row"><b>${t('ap.score')}</b><input id="apScore" type="number" min="1" max="10" value="${st.autoApproveScore || 7}" style="width:80px"></div>
-    <small class="muted">${t('ap.help')}</small>`);
+    <small class="muted">${t('ap.help')}</small>
+    <div class="row"><b>${t('rt.toggle')}</b><input id="rtOn" type="checkbox" ${st.autoRoute !== false ? 'checked' : ''}></div>
+    <small class="muted">${t('rt.help')}</small>
+    <div class="row"><b>${t('es.toggle')}</b><input id="esOn" type="checkbox" ${st.escalate !== false ? 'checked' : ''}></div>
+    <small class="muted">${t('es.help', { n: (S.st.supervisorLessons ?? '—') })}</small>`);
   const save = body => api('/api/settings', { method: 'POST', body }).then(loadState);
+  $('#rtOn').onchange = e => save({ autoRoute: e.target.checked });
+  $('#esOn').onchange = e => save({ escalate: e.target.checked });
   $('#apOn').onchange = e => save({ autoPilot: e.target.checked });
   $('#apScore').onchange = e => save({ autoApproveScore: Math.max(1, Math.min(10, +e.target.value || 7)) });
 };
