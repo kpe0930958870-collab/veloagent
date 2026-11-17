@@ -34,6 +34,7 @@ function termScreen(pane, lines = 40) {
 // อ่านว่า Claude Code / agy กำลังรออะไร
 function terminalState(text) {
   const tail = text.split('\n').slice(-25).join('\n');
+  if (/\[(โปรแกรมจบการทำงาน รหัส|process exited with code) -?\d+\]\s*$/.test(text.trimEnd())) return 'exited';
   if (/Choose the text style|Choose your color scheme/i.test(tail)) return 'theme';
   if (/Press Enter to continue/i.test(tail)) return 'enter';
   if (/trust the files|Do you trust|trust this folder/i.test(tail)) return 'trust';
@@ -45,6 +46,25 @@ function terminalState(text) {
 }
 
 const termAction = (key) => `<button class="primary g-act" data-g="${key}">${t('g.btn.' + key)}</button>`;
+
+// คำนวณปุ่มลูกศรที่ต้องกดเพื่อเลื่อนจากตัวเลือกที่ถูกเลือกอยู่ (> หรือ ❯) ไปยังตัวเลือกเป้าหมาย แล้วกด Enter
+// เช่น หน้าถาม trust ตัวเลือกเริ่มต้นคือ "No, exit" ต้องเลื่อนลงไป "Yes" ก่อน
+function menuKeys(text, target) {
+  const lines = text.split('\n').slice(-25);
+  const sel = lines.findIndex(l => /^\s*[❯>]\s+\S/.test(l));
+  if (sel < 0) return null;
+  let tgt = -1;
+  for (let d = 0; d <= 8 && tgt < 0; d++) {
+    for (const i of [sel + d, sel - d]) if (lines[i] !== undefined && target.test(lines[i].replace(/^\s*[❯>]?\s*/, ''))) { tgt = i; break; }
+  }
+  if (tgt < 0) return null;
+  // นับเฉพาะบรรทัดตัวเลือก (ไม่ว่าง) ระหว่างตัวที่เลือกอยู่กับเป้าหมาย
+  const [a, b] = sel < tgt ? [sel, tgt] : [tgt, sel];
+  const moves = lines.slice(a + 1, b + 1).filter(l => l.trim()).length;
+  return (sel < tgt ? '\x1b[B' : '\x1b[A').repeat(moves) + '\r';
+}
+const YES = /^(\d+\.\s*)?Yes\b(?!, and don)/i;
+const YES_ALL = /^(\d+\.\s*)?Yes, and don'?t ask again/i;
 
 function nextStep(x) {
   const p = x.plan || {};
@@ -71,9 +91,11 @@ function nextStep(x) {
   if (!pane) return { kind: 'do', text: t('g.noPane', { app }), btn: `<button class="primary g-act" data-g="launch">▶ ${t('bd.launch', { app })}</button>` };
   if (last?.pass) return { kind: 'ok', text: t('g.passed'), btn: (previewFile(x) ? `<button class="primary g-act" data-g="preview">${t('pv.open')}</button> ` : '') + `<button class="g-act" data-g="finish">${t('bd.finish')}</button>` };
   if (pane.type === 'term') {
-    const st = terminalState(termScreen(pane));
-    if (['theme', 'enter', 'trust'].includes(st)) return { kind: 'do', text: t('g.term.' + st, { app }), btn: termAction('enter') };
-    if (st === 'permission') return { kind: 'do', text: t('g.term.permission', { app }), btn: termAction('allowAll') + ' ' + termAction('enter') };
+    const st = pane.exited ? 'exited' : terminalState(termScreen(pane));
+    if (st === 'exited') return { kind: 'do', text: t('g.term.exited', { app }), btn: `<button class="primary g-act" data-g="launch">↻ ${t('bd.relaunch', { app })}</button>` };
+    if (['theme', 'enter'].includes(st)) return { kind: 'do', text: t('g.term.' + st, { app }), btn: termAction('enter') };
+    if (st === 'trust') return { kind: 'do', text: t('g.term.trust', { app }), btn: termAction('yes') };
+    if (st === 'permission') return { kind: 'do', text: t('g.term.permission', { app }), btn: termAction('allowAll') + ' ' + termAction('yes') };
     if (st === 'login') return { kind: 'do', text: t('g.term.login', { app }) };
     if (st === 'working') return { kind: 'wait', text: t('g.term.working', { app }) };
   } else if (pane.type === 'dock' && !files) {
@@ -111,9 +133,12 @@ function bindGuide(x) {
     if (g === 'finish') { $('#wFinish')?.click(); return; }
     if (g === 'sendFix') return dispatchRevision(x, x.reviews.at(-1));
     // ปุ่มกดแทนในช่อง Terminal (ผู้ใช้เป็นคนกดเอง)
-    if (pane?.type === 'term') {
-      if (g === 'enter') velo.term.write(pane.id, '\r');
-      if (g === 'allowAll') velo.term.write(pane.id, '\x1b[B\r'); // เลื่อนลงไป "Yes, and don't ask again" แล้ว Enter
+    if (pane?.type === 'term' && !pane.exited) {
+      // อ่านหน้าจอ ณ ตอนกด เพื่อเลื่อนไปตัวเลือกที่ถูกต้องก่อนกด Enter — ถ้าหาไม่เจอจะไม่กดอะไรเลย
+      const screen = termScreen(pane);
+      const keys = g === 'enter' ? '\r' : menuKeys(screen, g === 'allowAll' ? YES_ALL : YES);
+      if (!keys) { toast(t('g.cantFind'), true); return; }
+      velo.term.write(pane.id, keys);
       WS.active[`task:${x.id}`] = pane.id;
       wsLayout();
       setTimeout(() => { pane.xterm?.focus(); refreshGuide(); }, 600);

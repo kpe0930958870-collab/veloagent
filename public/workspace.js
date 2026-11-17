@@ -289,6 +289,8 @@ function wsLayout() {
 async function wsLaunchSpec(spec, { autoSend = true } = {}) {
 
   let pane = spec.taskId && spec.role ? wsFind(spec.taskId, spec.role) : null;
+  // ช่อง Terminal ที่โปรแกรมปิดไปแล้ว → ปิดช่องเก่าแล้วเปิดใหม่ (ไม่งั้นกด "เปิดใหม่" จะไม่เกิดอะไร)
+  if (pane?.exited) { await wsClose(pane.id); pane = null; }
   if (!pane) pane = await wsAdd(spec);
   if (!pane) return null;
   WS.active[`task:${spec.taskId || '-'}`] = pane.id;
@@ -319,7 +321,12 @@ function wsInit() {
   }
   document.body.classList.add('in-app');
   velo.term.onData((id, d) => WS.panes.find(p => p.id === id)?.xterm?.write(d));
-  velo.term.onExit((id, code) => WS.panes.find(p => p.id === id)?.xterm?.write(`\r\n\x1b[90m[${t('ws.exited')} ${code}]\x1b[0m\r\n`));
+  velo.term.onExit((id, code) => {
+    const p = WS.panes.find(x => x.id === id);
+    if (!p) return;
+    p.exited = true;
+    p.xterm?.write(`\r\n\x1b[90m[${t('ws.exited')} ${code}]\x1b[0m\r\n`);
+  });
   velo.web.onTitle((id, title) => {
     const p = WS.panes.find(x => x.id === id);
     if (!p || !title) return;

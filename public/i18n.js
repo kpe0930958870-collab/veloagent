@@ -824,6 +824,9 @@ Object.assign(window.I18N.th, {
   'g.done': 'งานนี้เสร็จแล้ว ชิ้นงานอยู่ในโฟลเดอร์งาน',
   'g.btn.enter': '⏎ กด Enter ให้',
   'g.btn.allowAll': '✔ อนุญาตทั้งหมด',
+  'g.btn.yes': '✔ ตอบ Yes ให้',
+  'g.term.exited': '<b>{app}</b> ปิดไปแล้ว (เช่น ตอบ "No" ที่หน้าถามความไว้ใจโฟลเดอร์) — กดปุ่มนี้เพื่อเปิดใหม่ แล้วงานจะเริ่มต่อเอง',
+  'g.cantFind': 'หาตัวเลือก "Yes" บนหน้าจอไม่เจอ — คลิกในช่องแล้วใช้ลูกศร ↑↓ เลือก Yes แล้วกด Enter เอง',
 });
 Object.assign(window.I18N.en, {
   'g.youDo': 'Your turn',
@@ -854,4 +857,7 @@ Object.assign(window.I18N.en, {
   'g.done': 'This task is done — the result is in the workspace folder',
   'g.btn.enter': '⏎ Press Enter for me',
   'g.btn.allowAll': '✔ Allow all',
+  'g.btn.yes': '✔ Answer Yes',
+  'g.term.exited': '<b>{app}</b> has closed (e.g. "No" was chosen on the folder-trust question) — click to open it again; work resumes by itself',
+  'g.cantFind': 'Could not find the "Yes" option on screen — click the pane, pick Yes with ↑↓ and press Enter',
 });
