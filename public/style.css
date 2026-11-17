@@ -471,3 +471,15 @@ body.in-app .task-view .as-meta { font-size: 12.5px; padding: 8px 10px; }
 .cr-chip.lite { background: #4a3a10; }
 .cr-chip .cr-sub { opacity: .85; font-size: 12px; }
 .cr-warn { font-size: 12px; color: #fbbf24; }
+
+/* ไอคอนโหมดแบบทันสมัย: พื้นไล่สี + เส้นขาว */
+.md-row .md-ic { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 11px; display: grid; place-items: center; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 4px 14px rgba(0,0,0,.35); font-size: 0; }
+.md-ic-code { background: linear-gradient(135deg, #6366f1, #06b6d4); }
+.md-ic-doc { background: linear-gradient(135deg, #3b82f6, #8b5cf6); }
+.md-ic-image { background: linear-gradient(135deg, #ec4899, #f59e0b); }
+.md-ic-tool { background: #222a3b !important; color: #c7d2fe !important; box-shadow: inset 0 0 0 1px #33405c !important; }
+.md-row:hover .md-ic:not(.md-ic-tool) { filter: brightness(1.12) saturate(1.1); transform: translateY(-1px); transition: .15s; }
+.md-row.no .md-ic { filter: grayscale(1); }
+.md-row .md-txt b { color: var(--text, #e8ecf4); }
+.chip-ic { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: #fff; margin-right: 2px; }

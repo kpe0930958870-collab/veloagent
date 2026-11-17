@@ -56,6 +56,16 @@ const CREATE_MODES = [
   ] },
 ];
 
+// ไอคอนเส้นแบบทันสมัย (วาดเอง ไม่ใช้ไลบรารี) — ใช้ currentColor บนพื้นไล่สีของแต่ละโหมด
+const MD_SVG = {
+  code: '<path d="M8.5 7 4 12l4.5 5"/><path d="M15.5 7 20 12l-4.5 5"/><path d="m13.5 4.5-3 15"/>',
+  doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.8"/><path d="m21 15.5-4.8-4.8L6 20"/>',
+  assistant: '<path d="M12 3.5 13.7 9l5.3 1.7-5.3 1.8L12 18l-1.7-5.5L5 10.7 10.3 9z"/><path d="M19 3v3"/><path d="M17.5 4.5h3"/><path d="M5.5 17v3"/><path d="M4 18.5h3"/>',
+  bg: '<circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/><path d="M8.2 7.8 20 18"/><path d="M8.2 16.2 20 6"/>',
+};
+const mdIcon = (id, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MD_SVG[id]}</svg>`;
+
 // ระดับของโมเดลที่เลือก: 1 = เล็กมาก, 2 = เล็ก, 3 = กลาง/สายโค้ด, 4 = โมเดลคลาวด์ (Claude / Gemini / Antigravity)
 function modelLevel(value) {
   const [conn, ...rest] = String(value || '').split(':');
@@ -90,7 +100,7 @@ function createMenuHtml() {
     const f = modeFit(m.id);
     const badge = f.fit === 'ok' ? `<span class="md-badge ok">${t('md.fit.ok')}</span>` : f.fit === 'lite' ? `<span class="md-badge lite">${t('md.fit.lite')}</span>` : `<span class="md-badge no">${t('md.fit.no')}</span>`;
     return `<button class="md-row ${f.fit}" data-mode="${m.id}" ${f.fit === 'no' ? 'aria-disabled="true"' : ''}>
-      <span class="md-ic">${m.icon}</span>
+      <span class="md-ic md-ic-${m.id}">${mdIcon(m.id)}</span>
       <span class="md-txt"><b>${t('md.' + m.id)}</b><small>${t('md.desc.' + m.id)}</small>
         ${f.why ? `<small class="md-warn">⚠ ${esc(f.why)}</small>` : f.note ? `<small class="muted">ℹ ${esc(f.note)}</small>` : ''}</span>${badge}</button>`;
   };
@@ -98,8 +108,8 @@ function createMenuHtml() {
     <div class="small-text muted md-step2">${t('md.step2')}</div>
     ${CREATE_MODES.map(row).join('')}
     <div class="md-sep"></div>
-    <button class="md-row tool" data-tool="assistant"><span class="md-ic">🚀</span><span class="md-txt"><b>${t('md.tool.assistant')}</b><small>${t('md.tool.assistantDesc')}</small></span></button>
-    <button class="md-row tool" data-tool="bg"><span class="md-ic">✂️</span><span class="md-txt"><b>${t('md.tool.bg')}</b><small>${t('md.tool.bgDesc')}</small></span></button>`;
+    <button class="md-row tool" data-tool="assistant"><span class="md-ic md-ic-tool">${mdIcon('assistant')}</span><span class="md-txt"><b>${t('md.tool.assistant')}</b><small>${t('md.tool.assistantDesc')}</small></span></button>
+    <button class="md-row tool" data-tool="bg"><span class="md-ic md-ic-tool">${mdIcon('bg')}</span><span class="md-txt"><b>${t('md.tool.bg')}</b><small>${t('md.tool.bgDesc')}</small></span></button>`;
 }
 
 function toggleCreateMenu(force) {
@@ -147,7 +157,7 @@ function renderCreateChip() {
   const f = modeFit(CREATE.mode);
   const text = $('#input').value.trim();
   const sub = text ? detectSub(CREATE.mode, text) : null;
-  chip.innerHTML = `<span class="cr-chip ${f.fit === 'no' ? 'bad' : f.fit === 'lite' ? 'lite' : ''}">${mode.icon} ${t('md.' + mode.id)}
+  chip.innerHTML = `<span class="cr-chip ${f.fit === 'no' ? 'bad' : f.fit === 'lite' ? 'lite' : ''}"><span class="chip-ic md-ic-${mode.id}">${mdIcon(mode.id, 13)}</span>${t('md.' + mode.id)}
       ${sub ? `<span class="cr-sub">→ ${t('md.sub.' + sub.id)}</span>` : ''}
       <button class="cr-x" title="${esc(t('cr.cancel'))}">✕</button></span>
     ${f.why ? `<span class="cr-warn">⚠ ${esc(f.why)}</span>` : ''}`;
