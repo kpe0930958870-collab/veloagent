@@ -95,10 +95,12 @@ function renderTask() {
   let h = `<div class="as-head"><h2>${esc(x.title)}</h2><span class="pill st-${x.status}">${t('st.' + x.status)}</span></div>
     <div class="bar"><i style="width:${x.progress || 0}%"></i></div>
     <div class="muted goal">“${esc(x.goal)}”</div>`;
+  if (typeof guideHtml === 'function') h += guideHtml(x);
   if (!p) {
     h += x.status === 'planning' ? `<p>${t('as.analyzing')}</p>` : `<p class="bad">${esc(x.error || '')}</p>`;
     h += `<div class="as-actions"><button id="tDel" class="ghost danger">${t('as.delete')}</button></div>`;
     v.innerHTML = h;
+  if (typeof bindGuide === 'function') { GUIDE.last = ''; bindGuide(x); }
     $('#tDel').onclick = deleteTask;
     return;
   }
@@ -168,7 +170,7 @@ function renderTask() {
     h += `<div class="ready-box">`;
     if (x.status === 'ready' && p.builder !== 'chat') {
       h += `<div class="launch">
-        <button id="tLaunch" class="primary big">▶ ${t('bd.launch', { app: appName })}</button>
+        <button id="tLaunch" class="small-btn">▶ ${t('bd.launch', { app: appName })}</button>
         <div class="muted small-text">${auto ? t('bd.autoNote', { app: appName }) : t('bd.pasteNote', { app: appName })}</div>
       </div>`;
     }
@@ -191,6 +193,7 @@ function renderTask() {
     ${x.usage ? `<div class="muted">${t('as.usage', { in: fmtN(x.usage.in), out: fmtN(x.usage.out) })}</div>` : ''}
   </details>`;
   v.innerHTML = h;
+  if (typeof bindGuide === 'function') { GUIDE.last = ''; bindGuide(x); }
 
   // events
   v.querySelectorAll('.step .rm').forEach(b => b.onclick = async () => {
@@ -459,11 +462,11 @@ function renderWatch(x, appName, auto) {
   if (files.length) h += `<div class="file-list">${files.slice(0, 14).map(([k, v]) => `<div><code>${esc(k)}</code><span class="muted">${fmtN(v.size)} B · ${fmtTime(v.mtime)}</span></div>`).join('')}</div>`;
   h += supervisorReviewHtml(x);
   h += `<div class="as-actions">`;
-  if (window.velo && previewFile(x)) h += `<button id="wPreview" class="primary">${t('pv.open')}</button>`;
+  if (window.velo && previewFile(x)) h += `<button id="wPreview" class="small-btn">${t('pv.open')}</button>`;
   if (x.status === 'building') {
-    h += `<button id="wSum" class="primary">${t('bd.summarize')}</button>
-      <button id="wRelaunch">${t('bd.relaunch', { app: appName })}</button>
-      <button id="wFinish">${t('bd.finish')}</button>`;
+    h += `<button id="wSum" class="small-btn">${t('bd.summarize')}</button>
+      <button id="wRelaunch" class="small-btn">${t('bd.relaunch', { app: appName })}</button>
+      <button id="wFinish" class="small-btn">${t('bd.finish')}</button>`;
   } else {
     h += `<button id="wLearn" class="primary">${t('bd.learn')}</button>`;
   }

@@ -33,7 +33,7 @@ function supervisorReviewHtml(x) {
     h += `<div class="muted small-text">🛡️ ${t(S.st?.local?.model ? 'sv.waitAuto' : 'sv.noLocal')}</div>`;
   }
   h += `<div class="as-actions">
-      <button id="svReview" class="primary">${t('sv.reviewNow')}</button>
+      <button id="svReview" class="small-btn">${t('sv.reviewNow')}</button>
       ${r && !r.pass && !r.dispatched && r.issues.length ? `<button id="svSend">${t('sv.send')}</button>` : ''}
     </div>
     <div class="muted small-text">${t(st.autoRevise !== false ? 'sv.autoOn' : 'sv.autoOff', { n: st.maxRounds || 3 })}</div>

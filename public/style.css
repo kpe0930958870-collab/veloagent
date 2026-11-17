@@ -345,3 +345,22 @@ body.in-app .task-view .as-meta { font-size: 12.5px; padding: 8px 10px; }
 
 .ap-banner { border: 1px solid #3b4f8a; background: #111a2e; border-radius: 10px; padding: 7px 12px; margin: 10px 0; font-size: 13px; }
 .ap-banner button { margin-left: 6px; }
+
+/* แถบขั้นตอน + กล่อง "ตอนนี้ต้องทำอะไร" */
+.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 10px 0 6px; font-size: 11.5px; }
+.stepper .st { padding: 2px 7px; border-radius: 10px; background: var(--panel2); color: var(--muted); }
+.stepper .st.past { color: var(--ok); }
+.stepper .st.now { background: var(--accent); color: #fff; font-weight: 700; }
+.stepper .arrow { color: var(--muted); }
+.next-step { border-radius: 12px; padding: 10px 12px; margin: 6px 0 12px; border: 2px solid; }
+.next-step.do { border-color: #f59e0b; background: #2a1f0a; }
+.next-step.wait { border-color: #3b4f8a; background: #111a2e; }
+.next-step.ok { border-color: #10b981; background: #0d2219; }
+.ns-title { font-weight: 800; font-size: 14px; margin-bottom: 4px; }
+.next-step.do .ns-title { color: #fbbf24; }
+.next-step.ok .ns-title { color: #34d399; }
+.ns-text { font-size: 13px; line-height: 1.6; }
+.ns-actions { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.ns-actions button { font-size: 13.5px; padding: 7px 14px; }
+/* ปุ่มรอง */
+.small-btn { font-size: 12px; padding: 4px 9px; background: transparent; }
