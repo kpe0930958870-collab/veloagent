@@ -101,7 +101,35 @@ function registerCode(code, lang, fname) {
   S.codes.set(id, { code, lang, fname });
   return id;
 }
+// ---------------- สูตรคณิตศาสตร์ (KaTeX แบบออฟไลน์) ----------------
+// ดึงสูตรออกก่อน (ยกเว้นในกล่องโค้ด) แทนด้วยตัวยึดตำแหน่ง แล้วค่อยใส่สูตรที่แสดงผลแล้วกลับเข้าไปหลังแปลง markdown
+function extractMath(src) {
+  const maths = [];
+  if (typeof katex === 'undefined') return { text: src, maths };
+  const put = (tex, display) => {
+    let out;
+    try { out = katex.renderToString(tex.trim(), { displayMode: display, throwOnError: false, strict: 'ignore' }); } catch { return null; }
+    maths.push(display ? `<div class="math-block">${out}</div>` : out);
+    return `@@MATH${maths.length - 1}@@`;
+  };
+  const parts = src.split(/(```[\s\S]*?(?:```|$))/); // ส่วนคี่ = กล่องโค้ด (ไม่แตะ)
+  for (let i = 0; i < parts.length; i += 2) {
+    parts[i] = parts[i]
+      .replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => { const p = put(tex, true); return p ? `\n${p}\n` : m; })
+      .replace(/\\\[([\s\S]+?)\\\]/g, (m, tex) => { const p = put(tex, true); return p ? `\n${p}\n` : m; })
+      .replace(/\\\((.+?)\\\)/g, (m, tex) => put(tex, false) || m)
+      .replace(/(^|[^\\$\w])\$(?!\s)([^$\n]+?)(?<!\s)\$(?![\d$])/g, (m, pre, tex) => { const p = put(tex, false); return p ? pre + p : m; });
+  }
+  return { text: parts.join(''), maths };
+}
+
 function md(src) {
+  const { text: mathText, maths } = extractMath(String(src || ''));
+  const out = mdCore(mathText);
+  return maths.length ? out.replace(/@@MATH(\d+)@@/g, (m, n) => maths[+n] ?? m) : out;
+}
+
+function mdCore(src) {
   const lines = String(src || '').replace(/\r/g, '').split('\n');
   let html = '', para = [], i = 0, lastText = '';
   const flush = () => { if (para.length) { html += `<p>${para.map(inline).join('<br>')}</p>`; para = []; } };
@@ -461,6 +489,7 @@ async function showArtifact(id) {
 
 // ---------------- memory ----------------
 async function renderMemory() {
+  $('#memExportAuto').checked = S.st?.settings?.memoryExport !== false;
   const items = await api('/api/memory');
   items.sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || b.created - a.created);
   const box = $('#memoryList');
@@ -668,3 +697,10 @@ loadState().then(() => {
   renderChat();
   $('#input').focus();
 }).catch(e => toast(t('serverDown') + e.message, true));
+
+// ---------- ส่งออกความจำให้ Claude Code / Antigravity ----------
+$('#memExportBtn').onclick = async () => {
+  const r = await api('/api/memory/export', { method: 'POST' });
+  toast(r.count ? t('mem.exported', { n: r.count, apps: r.targets.map(x => x.app).join(', ') }) : t('mem.exportNone'));
+};
+$('#memExportAuto').onchange = e => api('/api/settings', { method: 'POST', body: { memoryExport: e.target.checked } }).then(loadState);

@@ -7,6 +7,7 @@
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/vendor/xterm.css">
+  <link rel="stylesheet" href="/vendor/katex.min.css">
 </head>
 <body>
   <aside id="sidebar">
@@ -109,7 +110,11 @@
     <section id="view-memory" class="view hidden">
       <header class="topbar">
         <div class="crumb" data-i18n="mem.title"></div>
-        <div class="top-actions"><button id="addMemoryBtn" class="ghost" data-i18n="mem.add"></button></div>
+        <div class="top-actions">
+          <label class="mem-export-toggle"><input id="memExportAuto" type="checkbox"> <span data-i18n="mem.exportAuto"></span></label>
+          <button id="memExportBtn" class="ghost" data-i18n="mem.exportNow"></button>
+          <button id="addMemoryBtn" class="ghost" data-i18n="mem.add"></button>
+        </div>
       </header>
       <div class="pad scroll">
         <p class="muted" data-i18n-html="mem.intro"></p>
@@ -195,6 +200,7 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="/vendor/katex.min.js"></script>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
   <script src="/assistant.js"></script>

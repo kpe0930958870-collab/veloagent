@@ -335,3 +335,10 @@ body.in-app .task-view .as-meta { font-size: 12.5px; padding: 8px 10px; }
 .sv-issues li { margin-bottom: 4px; }
 .sv-issues li.sev-high::marker { color: var(--danger); }
 .sv-issues li.sev-medium::marker { color: var(--warn); }
+
+/* สูตรคณิตศาสตร์ */
+.math-block { overflow-x: auto; overflow-y: hidden; padding: 4px 0 8px; }
+.bubble .katex { font-size: 1.08em; }
+.math-block .katex-display { margin: 6px 0; }
+
+.mem-export-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--muted); margin-right: 6px; }

@@ -12,6 +12,7 @@ import { LocalStore, DriveStore, GoogleAuth, Repo } from './lib/storage.js';
 import { detectAll, geminiApi, agy, claudeCli, ollama } from './lib/providers.js';
 import { Engine, newId } from './lib/engine.js';
 import { makeT } from './lib/i18n.js';
+import { exportMemory, memoryMarkdown, GLOBAL_TARGETS } from './lib/memexport.js';
 import { Assistant, BUILDERS, WORKSPACE_ROOT, findGeminiApp } from './lib/assistant.js';
 import { launchBuilder, builderSpec, detectApps, Observer } from './lib/builders.js';
 
@@ -105,7 +106,7 @@ async function publicState() {
   };
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 
 // ---------------- ping / ปิดตัวเองเมื่อปิดหน้าต่าง ----------------
 let lastPing = 0;
@@ -314,7 +315,8 @@ async function handle(req, res) {
       const b = BUILDERS.includes(builder) ? builder : task.plan.builder;
       if (!task.files?.['brief.md']) return json(res, 400, { error: t('notFound') });
       task.plan.builder = b;
-      const r = embedded ? builderSpec(task, b, settings) : launchBuilder(task, b, settings);
+      const mem = memoryMarkdown(repo.memory.items, repo.index.projects, { projectId: task.projectId });
+      const r = embedded ? builderSpec(task, b, settings, mem) : launchBuilder(task, b, settings, mem);
       if (r.mode !== 'chat') {
         const first = task.status !== 'building' || !task.observe;
         task.status = 'building';
@@ -379,13 +381,19 @@ async function handle(req, res) {
   }
 
   // ----- memory -----
+  const syncMemory = () => { if (settings.memoryExport !== false) { try { exportMemory(repo); } catch (e) { log('memory export', e.message); } } };
   if (p === '/api/memory' && req.method === 'GET') return json(res, 200, repo.memory.items);
+  if (p === '/api/memory/export' && req.method === 'POST') {
+    const r = exportMemory(repo);
+    return json(res, 200, { count: r.count, written: r.written.map(x => x.app), targets: GLOBAL_TARGETS.map(x => ({ app: x.app, file: x.file })) });
+  }
   if (p === '/api/memory' && req.method === 'POST') {
     const { text, type, scope, projectId, keywords } = await readBody(req);
     if (!text?.trim()) return json(res, 400, { error: t('needText') });
     const item = { id: newId(), type: type || 'fact', scope: scope || 'global', projectId: projectId || 'general', text: text.trim(), keywords: keywords || [], status: 'approved', created: Date.now(), uses: 0 };
     repo.memory.items.push(item);
     repo.touch('memory.json');
+    syncMemory();
     return json(res, 200, item);
   }
   if (seg[1] === 'memory' && seg[2]) {
@@ -397,13 +405,14 @@ async function handle(req, res) {
       for (const k of ['status', 'text', 'keywords', 'scope', 'type']) if (b[k] !== undefined) repo.memory.items[i][k] = b[k];
     }
     repo.touch('memory.json');
+    syncMemory();
     return json(res, 200, { ok: true });
   }
 
   // ----- settings -----
   if (p === '/api/settings' && req.method === 'POST') {
     const b = await readBody(req);
-    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds']) if (b[k] !== undefined) settings[k] = b[k];
+    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport']) if (b[k] !== undefined) settings[k] = b[k];
     saveSettings(settings);
     return json(res, 200, { ok: true });
   }
@@ -498,9 +507,19 @@ const VENDOR = {
   '/vendor/xterm.js': 'node_modules/@xterm/xterm/lib/xterm.js',
   '/vendor/xterm.css': 'node_modules/@xterm/xterm/css/xterm.css',
   '/vendor/addon-fit.js': 'node_modules/@xterm/addon-fit/lib/addon-fit.js',
+  '/vendor/katex.min.js': 'node_modules/katex/dist/katex.min.js',
+  '/vendor/katex.min.css': 'node_modules/katex/dist/katex.min.css',
 };
+const KATEX_FONTS = path.join(__dirname, 'node_modules', 'katex', 'dist', 'fonts');
 
 function serveStatic(p, res) {
+  // ฟอนต์ของ KaTeX (ไฟล์ CSS อ้างถึง fonts/xxx.woff2)
+  if (p.startsWith('/vendor/fonts/')) {
+    const file = path.normalize(path.join(KATEX_FONTS, p.slice('/vendor/fonts/'.length)));
+    if (!file.startsWith(KATEX_FONTS) || !fs.existsSync(file)) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'max-age=604800' });
+    return fs.createReadStream(file).pipe(res);
+  }
   if (VENDOR[p]) {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'text/plain', 'Cache-Control': 'max-age=86400' });
     return fs.createReadStream(path.join(__dirname, VENDOR[p])).pipe(res);

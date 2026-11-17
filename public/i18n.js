@@ -744,3 +744,16 @@ Object.assign(window.I18N.en, {
   'log.reviewFix': 'Review round {round}: {n} fixes needed ({score}/100)',
   'log.revised': 'Fix list for round {round} sent to the builder',
 });
+
+Object.assign(window.I18N.th, {
+  'mem.exportNow': '📤 ส่งออกให้ Claude Code / Antigravity',
+  'mem.exportAuto': 'ส่งออกอัตโนมัติ',
+  'mem.exported': 'ส่งออกความจำ {n} ข้อ ให้ {apps} แล้ว (เขียนเฉพาะส่วนของ VeloAgent ไม่แตะข้อความเดิมของคุณ)',
+  'mem.exportNone': 'ยังไม่มีความจำที่อนุมัติ — ยังไม่มีอะไรให้ส่งออก',
+});
+Object.assign(window.I18N.en, {
+  'mem.exportNow': '📤 Export to Claude Code / Antigravity',
+  'mem.exportAuto': 'Auto-export',
+  'mem.exported': 'Exported {n} memories to {apps} (only the VeloAgent section — your own text is untouched)',
+  'mem.exportNone': 'No approved memories yet — nothing to export',
+});
