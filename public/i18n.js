@@ -826,6 +826,9 @@ Object.assign(window.I18N.th, {
   'g.btn.allowAll': '✔ อนุญาตทั้งหมด',
   'g.btn.yes': '✔ ตอบ Yes ให้',
   'g.btn.goodEnough': '✅ ดีแล้ว งานเสร็จ',
+  'g.btn.download': '⬇ ดาวน์โหลดไฟล์งาน',
+  'g.downloaded': 'บันทึกไฟล์งาน {n} ไฟล์เป็น {file} ในโฟลเดอร์ Downloads แล้ว',
+  'g.downloadFail': 'ดาวน์โหลดไม่สำเร็จ',
   'g.term.exited': '<b>{app}</b> ปิดไปแล้ว (เช่น ตอบ "No" ที่หน้าถามความไว้ใจโฟลเดอร์) — กดปุ่มนี้เพื่อเปิดใหม่ แล้วงานจะเริ่มต่อเอง',
   'g.cantFind': 'หาตัวเลือก "Yes" บนหน้าจอไม่เจอ — คลิกในช่องแล้วใช้ลูกศร ↑↓ เลือก Yes แล้วกด Enter เอง',
 });
@@ -860,6 +863,9 @@ Object.assign(window.I18N.en, {
   'g.btn.allowAll': '✔ Allow all',
   'g.btn.yes': '✔ Answer Yes',
   'g.btn.goodEnough': '✅ Good enough — done',
+  'g.btn.download': '⬇ Download work files',
+  'g.downloaded': 'Saved {n} work files as {file} in Downloads',
+  'g.downloadFail': 'Download failed',
   'g.term.exited': '<b>{app}</b> has closed (e.g. "No" was chosen on the folder-trust question) — click to open it again; work resumes by itself',
   'g.cantFind': 'Could not find the "Yes" option on screen — click the pane, pick Yes with ↑↓ and press Enter',
 });

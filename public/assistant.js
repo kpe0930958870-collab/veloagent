@@ -256,6 +256,7 @@ function renderTask() {
   });
   if (x.status === 'building') startWatchPoll();
   $('#wPreview') && ($('#wPreview').onclick = () => openPreview(x));
+  $('#wDownload') && ($('#wDownload').onclick = () => downloadWork(x));
   bindSupervisor(x);
 
   // ค้นคว้าผ่านแอป Gemini (กึ่งอัตโนมัติ)
@@ -463,6 +464,7 @@ function renderWatch(x, appName, auto) {
   h += supervisorReviewHtml(x);
   h += `<div class="as-actions">`;
   if (window.velo && previewFile(x)) h += `<button id="wPreview" class="small-btn">${t('pv.open')}</button>`;
+  if (Object.keys(x.observe?.files || {}).length) h += `<button id="wDownload" class="small-btn">${t('g.btn.download')}</button>`;
   if (x.status === 'building') {
     h += `<button id="wSum" class="small-btn">${t('bd.summarize')}</button>
       <button id="wRelaunch" class="small-btn">${t('bd.relaunch', { app: appName })}</button>

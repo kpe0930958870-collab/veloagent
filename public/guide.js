@@ -119,6 +119,10 @@ function guideHtml(x) {
   if (x.status === 'building' && previewFile(x) && !String(n.btn || '').includes('data-g="preview"')) {
     n.btn = `<button class="g-act" data-g="preview">${t('pv.open')}</button>` + (n.btn ? ' ' + n.btn : '');
   }
+  // ปุ่มดาวน์โหลดไฟล์งาน (.zip) — มีเมื่อมีไฟล์งานแล้ว
+  if ((x.status === 'building' || x.status === 'done') && Object.keys(x.observe?.files || {}).length) {
+    n.btn = (n.btn ? n.btn + ' ' : '') + `<button class="g-act" data-g="download">${t('g.btn.download')}</button>`;
+  }
   const icon = n.kind === 'do' ? '👉' : n.kind === 'ok' ? '✅' : '⏳';
   return `${stepperHtml(x)}<div id="nextStep" class="next-step ${n.kind}"><div class="ns-title">${icon} ${t(n.kind === 'do' ? 'g.youDo' : n.kind === 'ok' ? 'g.ok' : 'g.wait')}</div>
     <div class="ns-text">${n.text}</div>${n.btn ? `<div class="ns-actions">${n.btn}</div>` : ''}</div>`;
@@ -136,6 +140,7 @@ function bindGuide(x) {
     if (g === 'handoff') return handoffTask();
     if (g === 'launch') return launchEmbedded(x);
     if (g === 'preview') return openPreview(x);
+    if (g === 'download') return downloadWork(x);
     if (g === 'finish') { $('#wFinish')?.click(); return; }
     if (g === 'sendFix') return dispatchRevision(x, x.reviews.at(-1));
     // ปุ่มกดแทนในช่อง Terminal (ผู้ใช้เป็นคนกดเอง)
@@ -150,6 +155,13 @@ function bindGuide(x) {
       setTimeout(() => { pane.xterm?.focus(); refreshGuide(); }, 600);
     }
   };
+}
+
+// ดาวน์โหลดไฟล์งานเป็น .zip ลงโฟลเดอร์ Downloads
+async function downloadWork(x) {
+  const r = await api(`/api/tasks/${x.id}/download`, { method: 'POST' }).catch(e => ({ ok: false, error: e.message }));
+  if (r.ok) toast(t('g.downloaded', { n: r.count, file: r.file.split(/[\\/]/).pop() }));
+  else toast(t('g.downloadFail') + (r.error ? ` (${r.error})` : ''), true);
 }
 
 // อัปเดตกล่องทุก 2 วินาที (เฉพาะกล่อง ไม่วาดทั้งหน้าใหม่)

@@ -14,7 +14,7 @@ import { Engine, newId } from './lib/engine.js';
 import { makeT } from './lib/i18n.js';
 import { exportMemory, memoryMarkdown, GLOBAL_TARGETS } from './lib/memexport.js';
 import { Assistant, BUILDERS, WORKSPACE_ROOT, findGeminiApp } from './lib/assistant.js';
-import { launchBuilder, builderSpec, detectApps, Observer } from './lib/builders.js';
+import { launchBuilder, builderSpec, detectApps, Observer, exportWork } from './lib/builders.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -358,6 +358,9 @@ async function handle(req, res) {
     }
     if (seg[3] === 'learn' && req.method === 'POST') { const added = await assistant.learnFromTask(task); return json(res, 200, { added }); }
     if (seg[3] === 'open-folder' && req.method === 'POST') return json(res, 200, { ok: assistant.openFolder(task) });
+    if (seg[3] === 'download' && req.method === 'POST') {
+      try { return json(res, 200, { ok: true, ...exportWork(task) }); } catch (e) { return json(res, 200, { ok: false, error: e.message }); }
+    }
     if (seg[3] === 'handoff' && req.method === 'POST') {
       // สร้างแชทใหม่ในโปรเจกต์เดียวกัน แล้วให้หน้าจอเติม brief ลงช่องพิมพ์ — ผู้ใช้เป็นคนกดส่งเอง
       const chat = { id: newId(), projectId: task.projectId, title: task.title, messages: [], sessions: {}, created: Date.now(), updated: Date.now(), taskId: task.id };
