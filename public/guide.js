@@ -40,8 +40,10 @@ function terminalState(text) {
   if (/trust the files|Do you trust|trust this folder/i.test(tail)) return 'trust';
   if (/Select login method|log in|sign in/i.test(tail) && /❯|>/.test(tail)) return 'login';
   if (/Do you want to (create|make this edit|proceed|run|write)|Yes, and don't ask again|Allow .*\?/i.test(tail)) return 'permission';
-  if (/esc to interrupt|✻|Thinking|Working|Reading|Writing|Creating|Editing|Running/i.test(tail)) return 'working';
-  if (/\? for shortcuts|^\s*>\s*$/m.test(tail)) return 'idle';
+  // ดูเฉพาะบรรทัดล่างสุด (ข้อความเก่าที่เลื่อนขึ้นไปมีคำว่า Write/Running อยู่แล้ว ทำให้เข้าใจผิดว่ายังทำงาน)
+  const bottom = text.trimEnd().split('\n').slice(-8).join('\n');
+  if (/esc to interrupt|ctrl\+c to (interrupt|cancel)/i.test(bottom)) return 'working';
+  if (/\? for shortcuts|shift\+tab to cycle|auto mode on|^\s*[>❯]\s*$/im.test(bottom)) return 'idle';
   return 'unknown';
 }
 
@@ -104,7 +106,7 @@ function nextStep(x) {
   if (last && !last.pass && last.dispatched && last.ts >= (x.observe?.lastChange || 0)) return { kind: 'wait', text: t('g.fixing', { app, n: last.round }) };
   if (last && !last.pass && !last.dispatched) {
     return last.issues.some(i => i.verified)
-      ? { kind: 'wait', text: t('g.sendingFix') }
+      ? { kind: 'wait', text: t('g.sendingFix'), btn: `<button class="g-act" data-g="sendFix">${t('sv.send')}</button>` }
       : { kind: 'do', text: t('g.checkIssues'), btn: `<button class="primary g-act" data-g="sendFix">${t('sv.send')}</button>` };
   }
   if (!files) return { kind: 'wait', text: t('g.noFilesYet', { app }) };
