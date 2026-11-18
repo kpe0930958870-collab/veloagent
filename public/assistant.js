@@ -239,8 +239,17 @@ function renderTask() {
     } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = t('bd.summarize'); }
   });
   $('#wFinish') && ($('#wFinish').onclick = async () => {
-    if (!confirm(t('bd.confirmFinish'))) return;
+    const drive = S.st.storage?.kind === 'drive';
+    if (!confirm(t(drive ? 'bd.confirmFinishDrive' : 'bd.confirmFinish'))) return;
+    // ปิดช่องของงานนี้ก่อน (เช่น Claude Code / พรีวิว) — ไม่งั้นโฟลเดอร์ในเครื่องถูกใช้อยู่ ย้ายขึ้น Drive แล้วลบไม่ได้
+    if (drive && window.velo && typeof WS !== 'undefined') {
+      for (const pn of WS.panes.filter(p => p.taskId === x.id)) await wsClose(pn.id).catch(() => {});
+      await new Promise(r => setTimeout(r, 800));
+    }
+    toast(t(drive ? 'bd.archiving' : 'bd.finishing'));
     AS.task = await api(`/api/tasks/${x.id}/finish`, { method: 'POST' });
+    if (AS.task.archive) toast(t(AS.task.archive.removed ? 'bd.archived' : 'bd.archivedKept'));
+    else if (AS.task.archiveError) toast(t('g.archiveFail'), true);
     renderTask();
     loadState().then(renderAssistant);
   });
@@ -462,7 +471,7 @@ function renderWatch(x, appName, auto) {
   if (files.length) h += `<div class="file-list">${files.slice(0, 14).map(([k, v]) => `<div><code>${esc(k)}</code><span class="muted">${fmtN(v.size)} B · ${fmtTime(v.mtime)}</span></div>`).join('')}</div>`;
   h += supervisorReviewHtml(x);
   h += `<div class="as-actions">`;
-  if (window.velo && previewFile(x)) h += `<button id="wPreview" class="small-btn">${t('pv.open')}</button>`;
+  if (window.velo && previewFile(x) && !x.archive?.removed) h += `<button id="wPreview" class="small-btn">${t('pv.open')}</button>`;
   if (Object.keys(x.observe?.files || {}).length) h += `<button id="wDownload" class="small-btn">${t('g.btn.download')}</button>`;
   if (x.status === 'building') {
     h += `<button id="wSum" class="small-btn">${t('bd.summarize')}</button>

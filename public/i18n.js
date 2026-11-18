@@ -1059,3 +1059,37 @@ Object.assign(window.I18N.en, {
   'md.tool.assistant': 'Send to Smart Assistant', 'md.tool.assistantDesc': 'Big multi-step work: plan → research → build → review',
   'md.tool.bg': 'Remove image background', 'md.tool.bgDesc': 'Pick a local image; stays on this PC',
 });
+
+// ---------- ชิ้นงานบน Google Drive (works.js) ----------
+Object.assign(window.I18N.th, {
+  'g.cat.image': 'รูปภาพ', 'g.cat.doc': 'เอกสาร', 'g.cat.code': 'โค้ด', 'g.cat.web': 'เว็บไซต์', 'g.cat.other': 'อื่นๆ',
+  'g.doneDrive': 'งานเสร็จแล้ว ✅ ไฟล์งานเก็บอยู่บน Google Drive ใน <b>ชิ้นงาน › {cat}</b> และเอาออกจากเครื่องแล้ว — กดดาวน์โหลดเมื่อต้องการไฟล์ลงเครื่อง',
+  'g.doneDriveKept': 'งานเสร็จแล้ว ✅ คัดลอกไฟล์งานขึ้น Google Drive ใน <b>ชิ้นงาน › {cat}</b> แล้ว (ไฟล์ในเครื่องยังอยู่ เพราะมีโปรแกรมเปิดใช้อยู่)',
+  'g.btn.drive': '☁ เปิดใน Google Drive',
+  'g.archiveFail': 'อัปโหลดขึ้น Drive ไม่สำเร็จ ไฟล์ยังอยู่ในเครื่องครบ',
+  'g.openWorks': 'คลิกเพื่อเปิดโฟลเดอร์ "ชิ้นงาน" บน Google Drive',
+  'bd.confirmFinishDrive': 'ยืนยันว่างานนี้เสร็จแล้ว?\n\nไฟล์งานจะถูกย้ายขึ้น Google Drive (ชิ้นงาน › หมวดของงาน) แล้วเอาโฟลเดอร์ในเครื่องไปไว้ในถังขยะ (กู้คืนได้) — ต้องการไฟล์เมื่อไหร่กดดาวน์โหลด หรือเปิดงานแก้ต่อได้',
+  'bd.archiving': 'กำลังย้ายไฟล์งานขึ้น Google Drive…',
+  'bd.finishing': 'กำลังปิดงาน…',
+  'bd.archived': 'ย้ายไฟล์งานขึ้น Google Drive แล้ว และเอาออกจากเครื่องแล้ว',
+  'bd.archivedKept': 'คัดลอกขึ้น Google Drive แล้ว แต่ไฟล์ในเครื่องยังลบไม่ได้ (มีโปรแกรมเปิดอยู่)',
+  'cr.toDrive': '☁ เก็บใน Google Drive',
+  'cr.savedDrive': 'เก็บภาพลง Google Drive แล้ว (ชิ้นงาน › {cat})',
+  'cr.saveDriveFail': 'เก็บลง Drive ไม่สำเร็จ',
+});
+Object.assign(window.I18N.en, {
+  'g.cat.image': 'Images', 'g.cat.doc': 'Documents', 'g.cat.code': 'Code', 'g.cat.web': 'Websites', 'g.cat.other': 'Other',
+  'g.doneDrive': 'Done ✅ The work files are on Google Drive in <b>ชิ้นงาน › {cat}</b> and were removed from this PC — download them when you need them',
+  'g.doneDriveKept': 'Done ✅ Work files copied to Google Drive in <b>ชิ้นงาน › {cat}</b> (local copy kept because a program is using it)',
+  'g.btn.drive': '☁ Open in Google Drive',
+  'g.archiveFail': 'Upload to Drive failed; the local files are untouched',
+  'g.openWorks': 'Click to open the "ชิ้นงาน" folder on Google Drive',
+  'bd.confirmFinishDrive': 'Mark this task as done?\n\nThe work files move to Google Drive (ชิ้นงาน › category) and the local folder goes to the Recycle Bin (restorable). Download or reopen the task any time',
+  'bd.archiving': 'Moving work files to Google Drive…',
+  'bd.finishing': 'Finishing…',
+  'bd.archived': 'Work files moved to Google Drive and removed from this PC',
+  'bd.archivedKept': 'Copied to Google Drive, but the local folder is in use and was kept',
+  'cr.toDrive': '☁ Save to Google Drive',
+  'cr.savedDrive': 'Image saved to Google Drive (ชิ้นงาน › {cat})',
+  'cr.saveDriveFail': 'Could not save to Drive',
+});

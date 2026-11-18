@@ -87,7 +87,11 @@ function nextStep(x) {
     if (p.builder === 'chat') return { kind: 'do', text: t('g.readyChat'), btn: `<button class="primary g-act" data-g="handoff">${t('as.handoff')}</button>` };
     return { kind: 'do', text: t('g.ready', { app }), btn: `<button class="primary g-act" data-g="launch">▶ ${t('bd.launch', { app })}</button>` };
   }
-  if (x.status === 'done') return { kind: 'ok', text: t('g.done'), btn: previewFile(x) ? `<button class="primary g-act" data-g="preview">${t('pv.open')}</button>` : '' };
+  if (x.status === 'done') {
+    // ย้ายขึ้น Drive แล้ว → เปิดดูใน Drive / ดาวน์โหลด (ไม่มีไฟล์ในเครื่องให้พรีวิว)
+    if (x.archive?.folderId) return { kind: 'ok', text: t(x.archive.removed ? 'g.doneDrive' : 'g.doneDriveKept', { cat: t('g.cat.' + x.archive.cat) }), btn: `<button class="primary g-act" data-g="drive">${t('g.btn.drive')}</button>` };
+    return { kind: 'ok', text: t('g.done') + (x.archiveError ? ` (${t('g.archiveFail')})` : ''), btn: previewFile(x) ? `<button class="primary g-act" data-g="preview">${t('pv.open')}</button>` : '' };
+  }
 
   // ---- กำลังสร้างงาน ----
   if (!pane) return { kind: 'do', text: t('g.noPane', { app }), btn: `<button class="primary g-act" data-g="launch">▶ ${t('bd.launch', { app })}</button>` };
@@ -141,6 +145,7 @@ function bindGuide(x) {
     if (g === 'launch') return launchEmbedded(x);
     if (g === 'preview') return openPreview(x);
     if (g === 'download') return downloadWork(x);
+    if (g === 'drive') return window.open(`https://drive.google.com/drive/folders/${x.archive.folderId}`);
     if (g === 'finish') { $('#wFinish')?.click(); return; }
     if (g === 'sendFix') return dispatchRevision(x, x.reviews.at(-1));
     // ปุ่มกดแทนในช่อง Terminal (ผู้ใช้เป็นคนกดเอง)
@@ -179,3 +184,14 @@ function refreshGuide() {
   bindGuide(x);
 }
 setInterval(refreshGuide, 2000);
+
+// ป้าย "เก็บบน Google Drive" ด้านล่างแถบซ้าย → คลิกเปิดโฟลเดอร์ ชิ้นงาน บน Drive
+document.addEventListener('click', e => {
+  if (!e.target.closest('#storageInfo')) return;
+  const u = S.st?.storage?.worksUrl;
+  if (u) window.open(u);
+});
+setInterval(() => {
+  const el = document.getElementById('storageInfo');
+  if (el && S.st?.storage?.worksUrl) { el.title = t('g.openWorks'); el.style.cursor = 'pointer'; }
+}, 3000);

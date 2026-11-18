@@ -321,6 +321,7 @@ function openImageEditor(src, name = 'velo-image') {
         <button data-a="undo">${t('cr.undo')}</button>
         <div class="ie-view"><span class="small-text muted">${t('cr.viewBg')}</span>
           <button data-bgv="check" class="small-btn">▦</button><button data-bgv="#ffffff" class="small-btn">⬜</button><button data-bgv="#111111" class="small-btn">⬛</button></div>
+        ${S.st?.storage?.kind === 'drive' ? `<button class="primary" data-a="drive">${t('cr.toDrive')}</button>` : ''}
         <button data-a="png">${t('cr.dlPng')}</button>
         <small class="muted">${t('cr.bgNote')}</small>
       </div></div></div>`;
@@ -360,6 +361,17 @@ function openImageEditor(src, name = 'velo-image') {
       toast(t('cr.bgDone'));
     }
     if (a === 'undo') { const h = hist.pop(); if (h) ctx.putImageData(h, 0, 0); }
+    if (a === 'drive') {
+      // เก็บภาพ PNG (พื้นโปร่งใส) ลง Drive โฟลเดอร์ ชิ้นงาน/รูปภาพ — ไม่ลงเครื่อง
+      cv.toBlob(async blob => {
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        const r = await api('/api/works', { method: 'POST', body: { name: `${name}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`, dataBase64: btoa(bin) } }).catch(e => ({ ok: false, error: e.message }));
+        if (r.ok) toast(t('cr.savedDrive', { cat: r.cat === 'image' ? t('g.cat.image') : r.cat }));
+        else toast(t('cr.saveDriveFail') + (r.error ? ` (${r.error})` : ''), true);
+      }, 'image/png');
+    }
     if (a === 'png') {
       cv.toBlob(b => {
         const url = URL.createObjectURL(b);

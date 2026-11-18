@@ -15,6 +15,7 @@ import { makeT } from './lib/i18n.js';
 import { exportMemory, memoryMarkdown, GLOBAL_TARGETS } from './lib/memexport.js';
 import { Assistant, BUILDERS, WORKSPACE_ROOT, findGeminiApp } from './lib/assistant.js';
 import { launchBuilder, builderSpec, detectApps, Observer, exportWork } from './lib/builders.js';
+import { archiveTask, restoreTask, saveArtifactWork, deleteArtifactWork, saveWorkFile, tempDir } from './lib/works.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -38,10 +39,42 @@ observer.onIdle = async task => {
   const review = await assistant.reviewWork(task);
   // โหมดอัตโนมัติ: ตรวจผ่าน → ปิดงาน แล้วสกัดบทเรียน (ความจำยังรอผู้ใช้อนุมัติ)
   if (settings.autoPilot && review.pass && task.status === 'building') {
-    assistant.finish(task);
+    await finishTask(task);
     assistant.learnFromTask(task).catch(e => log('auto learn', e.message));
   }
 };
+// ปิดงาน → ย้ายไฟล์งานขึ้น Drive (ชิ้นงาน/<หมวด>/) แล้วเอาโฟลเดอร์ในเครื่องไปถังขยะ (เฉพาะเมื่อเก็บข้อมูลบน Drive)
+async function finishTask(task) {
+  assistant.finish(task);
+  try {
+    if (await archiveTask(repo, task)) { delete task.archiveError; assistant.save(task); }
+  } catch (e) {
+    log('archive failed', task.id, e.message);
+    task.archiveError = e.message; // ไฟล์ในเครื่องยังอยู่ครบ
+    assistant.save(task);
+  }
+}
+
+// ครั้งแรกหลังอัปเดต: คัดลอก Artifact และงานที่เสร็จแล้วขึ้น ชิ้นงาน/ บน Drive (งานเก่าไม่ลบไฟล์ในเครื่อง)
+async function backfillWorks() {
+  if (repo.kind !== 'drive') return;
+  let n = 0;
+  for (const meta of repo.index.artifacts || []) {
+    if (meta.driveFile) continue;
+    const a = await repo.load(`artifact_${meta.id}.json`);
+    if (!a?.content) continue;
+    meta.driveFile = await saveArtifactWork(repo, meta, a.content);
+    n++;
+  }
+  for (const m of repo.index.tasks || []) {
+    if (m.status !== 'done') continue;
+    const task = await repo.load(`task_${m.id}.json`);
+    if (!task || task.archive) continue;
+    if (await archiveTask(repo, task, { removeLocal: false })) { assistant.save(task); n++; }
+  }
+  if (n) { repo.touch('index.json'); log('backfill works', n); }
+}
+
 const running = new Map(); // chatId -> AbortController
 let oauthPending = null;
 
@@ -99,7 +132,8 @@ async function publicState() {
       geminiKey: sec.geminiApiKey ? '••••' + sec.geminiApiKey.slice(-4) : '',
       drive: Boolean(sec.driveRefreshToken),
     },
-    storage: { kind: repo.kind, lastError: repo.lastError, pendingWrites: repo.dirty.size, localDir: DATA_DIR, settingsDir: APPDATA_DIR },
+    storage: { kind: repo.kind, lastError: repo.lastError, pendingWrites: repo.dirty.size, localDir: DATA_DIR, settingsDir: APPDATA_DIR,
+      worksUrl: repo.kind === 'drive' && repo.store.sub?.works ? `https://drive.google.com/drive/folders/${repo.store.sub.works}` : null },
     catalog: engine.catalog(),
     projects: repo.index.projects,
     tasks: [...(repo.index.tasks || [])].sort((a, b) => b.updated - a.updated),
@@ -237,6 +271,16 @@ async function handle(req, res) {
   // ----- artifacts -----
   if (p === '/api/artifacts' && req.method === 'GET') {
     const pid = url.searchParams.get('projectId');
+  // ----- ชิ้นงาน: บันทึกไฟล์ (เช่น ภาพ PNG จากตัวแก้ภาพ) ลง Drive ตามหมวด -----
+  if (p === '/api/works' && req.method === 'POST') {
+    const { name, dataBase64, text } = await readBody(req);
+    if (!name || (!dataBase64 && text == null)) return json(res, 400, { error: t('noContent') });
+    try {
+      const r = await saveWorkFile(repo, name, dataBase64 ? Buffer.from(dataBase64, 'base64') : text);
+      return json(res, 200, { ok: true, ...r, url: `https://drive.google.com/drive/folders/${r.folderId}` });
+    } catch (e) { return json(res, 200, { ok: false, error: e.message }); }
+  }
+
     return json(res, 200, repo.index.artifacts.filter(a => !pid || a.projectId === pid).sort((a, b) => b.created - a.created));
   }
   if (p === '/api/artifacts' && req.method === 'POST') {
@@ -249,6 +293,8 @@ async function handle(req, res) {
     return json(res, 200, a);
   }
   if (seg[1] === 'artifacts' && seg[2]) {
+    // สำเนาเป็นไฟล์จริงใน ชิ้นงาน/<หมวด>/ บน Drive (เปิดดู/ค้นหาใน Drive ได้)
+    saveArtifactWork(repo, a, content).then(f => { if (f) { a.driveFile = f; repo.touch('index.json'); } }).catch(e => log('artifact to drive', e.message));
     if (req.method === 'GET') {
       const a = await repo.load(`artifact_${seg[2]}.json`);
       return a ? json(res, 200, a) : json(res, 404, { error: t('notFound') });
@@ -257,6 +303,8 @@ async function handle(req, res) {
       repo.remove(`artifact_${seg[2]}.json`);
       repo.index.artifacts = repo.index.artifacts.filter(a => a.id !== seg[2]);
       repo.touch('index.json');
+      const meta = repo.index.artifacts.find(a => a.id === seg[2]);
+      deleteArtifactWork(repo, meta).catch(e => log('artifact drive delete', e.message));
       return json(res, 200, { ok: true });
     }
   }
@@ -325,6 +373,8 @@ async function handle(req, res) {
       const mem = memoryMarkdown(repo.memory.items, repo.index.projects, { projectId: task.projectId });
       const r = embedded ? builderSpec(task, b, settings, mem) : launchBuilder(task, b, settings, mem);
       if (r.mode !== 'chat') {
+      // งานที่เก็บขึ้น Drive แล้ว → ดึงไฟล์กลับมาที่เดิมก่อนเปิดแก้ต่อ
+      if (task.archive && task.workspace && !fs.existsSync(task.workspace)) await restoreTask(repo, task);
         const first = task.status !== 'building' || !task.observe;
         task.status = 'building';
         const build = task.plan.steps.find(s => s.kind === 'build');
@@ -343,7 +393,7 @@ async function handle(req, res) {
       const note = await assistant.summarizeProgress(fresh);
       return json(res, 200, { note, task: fresh });
     }
-    if (seg[3] === 'finish' && req.method === 'POST') { assistant.finish(task); return json(res, 200, task); }
+    if (seg[3] === 'finish' && req.method === 'POST') { await finishTask(task); return json(res, 200, task); }
     if (seg[3] === 'review' && req.method === 'POST') {
       const { agentText } = await readBody(req);
       await observer.tick();
@@ -365,7 +415,17 @@ async function handle(req, res) {
     if (seg[3] === 'learn' && req.method === 'POST') { const added = await assistant.learnFromTask(task); return json(res, 200, { added }); }
     if (seg[3] === 'open-folder' && req.method === 'POST') return json(res, 200, { ok: assistant.openFolder(task) });
     if (seg[3] === 'download' && req.method === 'POST') {
-      try { return json(res, 200, { ok: true, ...exportWork(task) }); } catch (e) { return json(res, 200, { ok: false, error: e.message }); }
+      // ไฟล์อยู่บน Drive แล้ว (ไม่มีในเครื่อง) → ดึงลงโฟลเดอร์ชั่วคราว บีบเป็น zip แล้วลบโฟลเดอร์ชั่วคราว
+      let tmp = null;
+      try {
+        let src = task;
+        if (task.archive && !(task.workspace && fs.existsSync(task.workspace))) {
+          tmp = tempDir();
+          await restoreTask(repo, task, tmp);
+          src = { ...task, workspace: tmp };
+        }
+        return json(res, 200, { ok: true, ...exportWork(src) });
+      } catch (e) { return json(res, 200, { ok: false, error: e.message }); } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); }
     }
     if (seg[3] === 'handoff' && req.method === 'POST') {
       // สร้างแชทใหม่ในโปรเจกต์เดียวกัน แล้วให้หน้าจอเติม brief ลงช่องพิมพ์ — ผู้ใช้เป็นคนกดส่งเอง
@@ -586,6 +646,7 @@ server.on('error', e => {
     Promise.all([agy.loadModels(), geminiApi.loadModels(), ollama.loadModels()]).then(() => engine.resolveClaudeAliases()).catch(() => {});
   } catch (e) {
     log('startup failed', e);
+      backfillWorks().catch(e => log('backfill works', e.message));
     process.exit(1);
   }
 })();
