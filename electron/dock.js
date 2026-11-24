@@ -42,9 +42,9 @@ const PostMessageW = user32.func('bool __stdcall PostMessageW(intptr_t hwnd, uin
 const WinEventProc = koffi.proto('void __stdcall WinEventProc(intptr_t hook, uint32 event, intptr_t hwnd, int32 idObject, int32 idChild, uint32 thread, uint32 time)');
 const SetWinEventHook = user32.func('intptr_t __stdcall SetWinEventHook(uint32 eMin, uint32 eMax, intptr_t hmod, WinEventProc *cb, uint32 pid, uint32 tid, uint32 flags)');
 const UnhookWinEvent = user32.func('bool __stdcall UnhookWinEvent(intptr_t hook)');
-const GWL_STYLE = -16, WS_MAXIMIZEBOX = 0x10000, WS_MINIMIZEBOX = 0x20000;
+const GWL_STYLE = -16, WS_MAXIMIZEBOX = 0x10000, WS_MINIMIZEBOX = 0x20000, WS_SYSMENU = 0x80000;
 const SWP_FRAMECHANGED = 0x20, SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1;
-const WM_CANCELMODE = 0x1f, WM_SYSCOMMAND = 0x112;
+const WM_CANCELMODE = 0x1f, WM_SYSCOMMAND = 0x112, WM_CLOSE = 0x10;
 const EVENT_SYSTEM_MOVESIZESTART = 0x000a, EVENT_SYSTEM_MINIMIZESTART = 0x0016, EVENT_OBJECT_LOCATIONCHANGE = 0x800b;
 
 const SW_HIDE = 0, SW_SHOW = 5, SW_SHOWNOACTIVATE = 4, SW_RESTORE = 9;
@@ -227,6 +227,12 @@ export class Dock {
         if (IsWindowVisible(d.hwnd)) { ShowWindow(d.hwnd, SW_HIDE); this.onSurface(id); }
         continue;
       }
+      // แอปถูกปิดด้วยปุ่มของตัวเอง (บางแอป เช่น Claude Desktop ซ่อนตัวไปถาด แทนการปิดจริง) → เอาช่องออก ไม่ให้เหลือกรอบค้าง
+      if (!IsWindowVisible(d.hwnd)) {
+        if ((d.hiddenTicks = (d.hiddenTicks || 0) + 1) >= 2) { this.drop(id); this.onGone(id); }
+        continue;
+      }
+      d.hiddenTicks = 0;
       if (!d.rect || !d.expect) continue;
       if (IsZoomed(d.hwnd) || IsIconic(d.hwnd)) { ShowWindow(d.hwnd, SW_RESTORE); this.apply(d); continue; }
       const r = rectOf(d.hwnd);
@@ -289,10 +295,10 @@ export class Dock {
 
   // ---------- ล็อกหน้าต่างในช่อง: ลาก/ขยายเต็มจอ/ย่อ ไม่ได้ ----------
   lock(d) {
-    // 1) เอาปุ่มขยายเต็มจอ/ย่อ ออกจากหน้าต่าง (คืนค่าเดิมตอนปล่อย)
+    // 1) เอาปุ่มขยายเต็มจอ/ย่อ/ปิด ของแอปออก (คืนค่าเดิมตอนปล่อย) — ให้เหลือปุ่มปิดของ VeloAgent ปุ่มเดียว
     try {
       d.origStyle = Number(GetWindowLongPtrW(d.hwnd, GWL_STYLE));
-      const st = d.origStyle & ~WS_MAXIMIZEBOX & ~WS_MINIMIZEBOX;
+      const st = d.origStyle & ~WS_MAXIMIZEBOX & ~WS_MINIMIZEBOX & ~WS_SYSMENU;
       if (st !== d.origStyle) {
         SetWindowLongPtrW(d.hwnd, GWL_STYLE, st);
         SetWindowPos(d.hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
@@ -332,7 +338,10 @@ export class Dock {
   unlock(d) {
     try {
       if (d.origStyle != null && IsWindow(d.hwnd)) {
-        SetWindowLongPtrW(d.hwnd, GWL_STYLE, d.origStyle);
+        // คืนเฉพาะปุ่ม — คงสถานะซ่อน/แสดงปัจจุบันไว้ (origStyle มี WS_VISIBLE ติดมา ถ้าคืนตรงๆ แอปที่ซ่อนตัวไปถาดจะโผล่กลับมาลอยค้าง)
+        const WS_VISIBLE = 0x10000000;
+        const cur = Number(GetWindowLongPtrW(d.hwnd, GWL_STYLE));
+        SetWindowLongPtrW(d.hwnd, GWL_STYLE, (d.origStyle & ~WS_VISIBLE) | (cur & WS_VISIBLE));
         SetWindowPos(d.hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
       }
     } catch { /* ignore */ }
@@ -398,6 +407,25 @@ export class Dock {
     }
   }
   releaseAll() { for (const id of [...this.docks.keys()]) this.release(id); }
+
+  // ปิดแอปที่อยู่ในช่อง (ปุ่ม ✕ ของช่อง / ปิด VeloAgent) — ส่ง WM_CLOSE ให้แอปปิดตัวเองตามปกติ (ถ้ามีงานค้าง แอปจะถามบันทึกเอง)
+  close(paneId) {
+    const d = this.docks.get(paneId);
+    if (!d) return;
+    this.release(paneId);
+    if (IsWindow(d.hwnd)) PostMessageW(d.hwnd, WM_CLOSE, 0, 0);
+  }
+  closeAll() { for (const id of [...this.docks.keys()]) this.close(id); }
+
+  // แอปปิด/ซ่อนตัวเองแล้ว → ปลดออกจากช่องเงียบๆ (ไม่ต้องแสดงหน้าต่างกลับขึ้นมา)
+  drop(paneId) {
+    const d = this.docks.get(paneId);
+    if (!d) return;
+    this.docks.delete(paneId);
+    clearTimeout(d.zt);
+    this.unlock(d);
+    if (IsWindow(d.hwnd)) SetWindowLongPtrW(d.hwnd, GWLP_HWNDPARENT, 0);
+  }
 
   hwndOf(paneId) { return this.docks.get(paneId)?.hwnd; }
 

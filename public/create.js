@@ -9,7 +9,7 @@ const CREATE = { mode: null };
 // out = รูปแบบผลลัพธ์เต็ม, outLite = รูปแบบที่ลดลงเมื่อโมเดลทำได้แบบจำกัด
 const NO_IP = 'If the request names a copyrighted or trademarked character, brand mascot or logo, do NOT reproduce it — draw an original character/design that fits the general idea instead, and say so in one short sentence.';
 const CREATE_MODES = [
-  { id: 'code', icon: '💻', subs: [
+  { id: 'code', icon: '', subs: [
     { id: 'web', re: /เว็บ|หน้าเว็บ|เว็บไซต์|landing|website|web ?page|html|css|หน้า ?ui|แดชบอร์ด|dashboard|เกม|game/i,
       out: 'ONE self-contained HTML file in a single ```html code block: inline CSS/JS, responsive, modern clean design, no external libraries or CDNs.',
       outLite: 'ONE short self-contained HTML file in a single ```html code block with simple inline CSS, no external libraries.' },
@@ -23,7 +23,7 @@ const CREATE_MODES = [
       out: 'Complete working code in fenced code blocks with the correct language tag, a one-line explanation per file, and how to run it.',
       outLite: 'Short working code in a fenced code block with the correct language tag and comments.' },
   ] },
-  { id: 'doc', icon: '📄', subs: [
+  { id: 'doc', icon: '', subs: [
     { id: 'slides', re: /สไลด์|นำเสนอ|พรีเซนต์|presentation|slides?|deck/i,
       out: 'A slide deck as ONE self-contained HTML file in a single ```html code block: 16:9 slides, arrow-key/click navigation, inline CSS/JS only, no external libraries, Thai-friendly system fonts.',
       outLite: 'A slide outline in Markdown: one "## Slide N: title" heading per slide with 3–5 bullets each.' },
@@ -43,7 +43,7 @@ const CREATE_MODES = [
       out: 'A well-structured document in Markdown: title, sections with headings, tables where useful, and a short conclusion.',
       outLite: 'A short document in Markdown with a title, a few headings and bullet points.' },
   ] },
-  { id: 'image', icon: '🖼️', subs: [
+  { id: 'image', icon: '', subs: [
     { id: 'diagram', re: /ผัง|แผนภาพ|ไดอะแกรม|diagram|flow ?chart|วงจร|การต่อสาย|wiring|สถาปัตยกรรม|architecture/i,
       out: 'A clear diagram as a single ```svg code block: boxes, arrows and readable labels, valid standalone SVG with viewBox.',
       outLite: 'A very simple diagram as a single ```svg code block: a few labelled boxes and arrows, valid standalone SVG with viewBox.' },
@@ -176,7 +176,7 @@ function applyCreate(e) {
   if (!text) { input.focus(); return stop(t('cr.needText')); }
   const sub = detectSub(CREATE.mode, text);
   const mode = CREATE_MODES.find(m => m.id === CREATE.mode);
-  input.value = `${mode.icon} ${t('md.' + mode.id)} · ${t('md.sub.' + sub.id)}: ${text}\n\n(${t('cr.format')}: ${f.fit === 'lite' ? sub.outLite : sub.out})`;
+  input.value = `${t('md.' + mode.id)} · ${t('md.sub.' + sub.id)}: ${text}\n\n(${t('cr.format')}: ${f.fit === 'lite' ? sub.outLite : sub.out})`;
   CREATE.mode = null;
   renderCreateChip();
 }

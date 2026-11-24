@@ -32,7 +32,7 @@ function iconFor(spec) {
   if (spec.type === 'term') return ICON.terminal;
   return '';
 }
-const iconImg = (src, cls = 'ic') => (src ? `<img class="${cls}" src="${esc(src)}" alt="">` : `<span class="${cls}">🌐</span>`);
+const iconImg = (src, cls = 'ic') => (src ? `<img class="${cls}" src="${esc(src)}" alt="">` : `<span class="${cls}">◻</span>`);
 
 const scopeKey = () => (S.view === 'assistant' ? `task:${AS.task?.id || '-'}` : 'all');
 
@@ -72,7 +72,7 @@ async function wsAdd(spec, { activate = true, restoring = false } = {}) {
     pane.justOpened = Date.now();
     if (r.title) pane.el.querySelector('.tt').textContent = r.title.slice(0, 60);
   } else {
-    pane.xterm = new Terminal({ fontFamily: 'Cascadia Code, Consolas, monospace', fontSize: 13, cursorBlink: true, theme: { background: '#0b0d12' }, scrollback: 5000 });
+    pane.xterm = new Terminal({ fontFamily: 'JetBrains Mono, Cascadia Mono, Consolas, monospace', fontSize: 13, cursorBlink: true, cursorStyle: 'block', theme: { background: '#080B12', foreground: '#E2E8F0', cursor: '#60A5FA', cursorAccent: '#080B12', selectionBackground: '#3B82F655', black: '#111827', red: '#d9634e', green: '#9cc070', yellow: '#e0b54a', blue: '#7f9fd4', magenta: '#a593c6', cyan: '#8fb0cc', white: '#CBD5E1', brightBlack: '#64748B', brightRed: '#ee7a64', brightGreen: '#b3d488', brightYellow: '#f0c860', brightBlue: '#99b6e4', brightMagenta: '#bba9da', brightCyan: '#a9c6de', brightWhite: '#F8FAFC' }, scrollback: 5000 });
     pane.fit = new FitAddon.FitAddon();
     pane.xterm.loadAddon(pane.fit);
     pane.xterm.open(pane.body);

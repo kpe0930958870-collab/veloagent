@@ -7,7 +7,7 @@ function supervisorPlanHtml(x) {
   if (!r) return '';
   const list = (title, arr) => (arr?.length ? `<div class="sv-sub">${title}</div><ul>${arr.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '');
   return `<div class="sv-box ${r.verdict === 'ok' ? 'ok' : 'warn'}">
-    <div class="sv-head">🛡️ <b>${t('sv.planTitle')}</b> <span class="sv-score">${r.score}/10</span>
+    <div class="sv-head"><b>${t('sv.planTitle')}</b> <span class="sv-score">${r.score}/10</span>
       <span class="pill ${r.verdict === 'ok' ? 'approved' : 'pending'}">${t(r.verdict === 'ok' ? 'sv.ok' : 'sv.improve')}</span>
       <span class="muted small-text">${esc(r.by || '')}</span></div>
     ${list(t('sv.missing'), r.missing)}${list(t('sv.risks'), r.risks)}${list(t('sv.suggest'), r.suggestions)}
@@ -21,16 +21,16 @@ function supervisorReviewHtml(x) {
   const st = S.st?.settings || {};
   let h = `<div class="sv-review">`;
   if (r) {
-    h += `<div class="sv-head">🛡️ <b>${t('sv.reviewTitle', { n: r.round })}</b> <span class="sv-score">${r.score}/100</span>
+    h += `<div class="sv-head"><b>${t('sv.reviewTitle', { n: r.round })}</b> <span class="sv-score">${r.score}/100</span>
       <span class="pill ${r.pass ? 'approved' : 'pending'}">${t(r.pass ? 'sv.pass' : 'sv.fix')}</span>
       <span class="muted small-text">${esc(r.by || '')} · ${fmtTime(r.ts)}</span></div>`;
     if (r.issues.length) {
-      h += `<ul class="sv-issues">${r.issues.map(i => `<li class="sev-${i.severity}">${i.verified ? '✔️' : '🤖'} <b>${esc(i.file !== '-' ? i.file : '')}</b> ${esc(i.problem)}<div class="muted small-text">→ ${esc(i.fix)}</div></li>`).join('')}</ul>`;
+      h += `<ul class="sv-issues">${r.issues.map(i => `<li class="sev-${i.severity}">${i.verified ? '✓' : '◇'} <b>${esc(i.file !== '-' ? i.file : '')}</b> ${esc(i.problem)}<div class="muted small-text">→ ${esc(i.fix)}</div></li>`).join('')}</ul>`;
     }
     if (r.done.length) h += `<details><summary class="small-text">${t('sv.doneN', { n: r.done.length })}</summary><ul>${r.done.map(d => `<li>${esc(d)}</li>`).join('')}</ul></details>`;
-    if (r.dispatched) h += `<div class="small-text ok">📤 ${t('sv.sent', { time: fmtTime(r.dispatched) })}</div>`;
+    if (r.dispatched) h += `<div class="small-text ok">${t('sv.sent', { time: fmtTime(r.dispatched) })}</div>`;
   } else {
-    h += `<div class="muted small-text">🛡️ ${t(S.st?.local?.model ? 'sv.waitAuto' : 'sv.noLocal')}</div>`;
+    h += `<div class="muted small-text">${t(S.st?.local?.model ? 'sv.waitAuto' : 'sv.noLocal')}</div>`;
   }
   h += `<div class="as-actions">
       <button id="svReview" class="small-btn">${t('sv.reviewNow')}</button>
@@ -110,15 +110,35 @@ async function renderLocalSettings() {
   const models = loc.models || [];
   box.innerHTML = `<h3>${t('sv.cardTitle')}</h3>
     <p class="muted small-text">${t('sv.cardIntro')}</p>
-    <div class="row"><b>Ollama</b><span>${loc.available ? `<span class="ok">✅ ${t('sv.running')}</span>` : loc.installed ? `<span class="bad">${t('sv.notRunning')}</span>` : `<span class="bad">${t('sv.notInstalled')}</span>`}</span></div>
+    <div class="row"><b>Ollama</b><span>${loc.available ? `<span class="ok">✓ ${t('sv.running')}</span>` : loc.installed ? `<span class="bad">${t('sv.notRunning')}</span>` : `<span class="bad">${t('sv.notInstalled')}</span>`}</span></div>
     <div class="row"><b>${t('sv.model')}</b>
       <select id="svModel">${models.map(m => `<option value="${esc(m.id)}" ${m.id === (loc.model || st.localModel) ? 'selected' : ''}>${esc(m.id)} · ${(m.size / 1e9).toFixed(1)} GB</option>`).join('') || `<option>${t('sv.noModel')}</option>`}</select></div>
     <div class="row col"><b>${t('sv.download')}</b>
       <div class="inline">
-        <select id="svPullName">
-          <option value="qwen3:4b">qwen3:4b — ${t('sv.rec')} (~2.5 GB)</option>
-          <option value="qwen3.5:2b">qwen3.5:2b — ${t('sv.small')} (~2.7 GB)</option>
-          <option value="gemma3:4b">gemma3:4b (~3.3 GB)</option>
+        <select id="svPullName" style="max-width:320px">
+          <optgroup label="${t('sv.grpReasoning')}">
+            <option value="deepseek-r1:1.5b">deepseek-r1:1.5b — ${t('sv.r1_15b')} (~1.1 GB)</option>
+            <option value="deepseek-r1:7b">deepseek-r1:7b — ${t('sv.r1_7b')} (~4.7 GB)</option>
+            <option value="deepseek-r1:8b">deepseek-r1:8b — ${t('sv.r1_8b')} (~4.9 GB)</option>
+          </optgroup>
+          <optgroup label="${t('sv.grpGeneral')}">
+            <option value="qwen2.5:3b" selected>qwen2.5:3b — ${t('sv.qwen_3b')} (~1.9 GB)</option>
+            <option value="qwen2.5:1.5b">qwen2.5:1.5b — ${t('sv.qwen_15b')} (~1.0 GB)</option>
+            <option value="qwen2.5:7b">qwen2.5:7b — ${t('sv.qwen_7b')} (~4.7 GB)</option>
+            <option value="llama3.2:3b">llama3.2:3b — ${t('sv.llama_3b')} (~2.0 GB)</option>
+            <option value="llama3.2:1b">llama3.2:1b — ${t('sv.llama_1b')} (~1.3 GB)</option>
+            <option value="phi4-mini:3.8b">phi4-mini:3.8b — ${t('sv.phi4')} (~2.5 GB)</option>
+            <option value="gemma2:2b">gemma2:2b — ${t('sv.gemma_2b')} (~1.6 GB)</option>
+          </optgroup>
+          <optgroup label="${t('sv.grpCoding')}">
+            <option value="qwen2.5-coder:3b">qwen2.5-coder:3b — ${t('sv.coder_3b')} (~1.9 GB)</option>
+            <option value="qwen2.5-coder:1.5b">qwen2.5-coder:1.5b — ${t('sv.coder_15b')} (~1.0 GB)</option>
+            <option value="qwen2.5-coder:7b">qwen2.5-coder:7b — ${t('sv.coder_7b')} (~4.7 GB)</option>
+          </optgroup>
+          <optgroup label="${t('sv.grpOther')}">
+            <option value="qwen3.5:2b">qwen3.5:2b (~2.7 GB)</option>
+            <option value="custom">${t('sv.custom')}</option>
+          </optgroup>
         </select>
         <button id="svPull" class="primary" ${loc.available ? '' : 'disabled'}>${t('sv.pull')}</button>
       </div>
@@ -135,7 +155,12 @@ async function renderLocalSettings() {
   $('#svAutoRevise').onchange = e => save({ autoRevise: e.target.checked });
   $('#svMax').onchange = e => save({ maxRounds: Math.max(1, Math.min(10, +e.target.value || 3)) });
   $('#svPull').onclick = async () => {
-    const model = $('#svPullName').value;
+    let model = $('#svPullName').value;
+    if (model === 'custom') {
+      model = await ask(t('sv.customPrompt'));
+      if (!model?.trim()) return;
+      model = model.trim();
+    }
     const b = $('#svPull');
     b.disabled = true;
     const status = $('#svPullStatus');
@@ -156,8 +181,15 @@ async function renderLocalSettings() {
           status.textContent = ev.status === 'done' ? t('sv.pulled', { model }) : `${ev.status || ''} ${ev.percent != null ? ev.percent + '%' : ''}`;
         }
       }
+      const localVal = `ollama:${model}`;
+      S.model = localVal;
+      localStorage.setItem('velo.model', localVal);
+      await api('/api/settings', { method: 'POST', body: { localModel: model } }).catch(() => {});
       await loadState();
       renderLocalSettings();
+      if ($('#modelSelect')) $('#modelSelect').value = localVal;
+      if (typeof updateHint === 'function') updateHint();
+      toast(t('sv.pulledAndSelected', { model }));
     } catch (e) { status.textContent = e.message; }
     b.disabled = false;
   };
@@ -180,7 +212,7 @@ function maybeAutoApprove(x) {
   SV.ap = { taskId: x.id, secs: 10 };
   const tick = () => {
     const el = document.getElementById('apBanner');
-    if (el) el.innerHTML = `🤖 ${t('ap.countdown', { n: SV.ap.secs })} <button id="apCancel" class="small">${t('ap.cancel')}</button>`;
+    if (el) el.innerHTML = `◇ ${t('ap.countdown', { n: SV.ap.secs })} <button id="apCancel" class="small">${t('ap.cancel')}</button>`;
     const c = document.getElementById('apCancel');
     if (c) c.onclick = () => { clearInterval(SV.apTimer); SV.ap = null; el.textContent = t('ap.cancelled'); };
   };
@@ -199,7 +231,7 @@ function maybeAutoApprove(x) {
 
 function autoPilotBannerHtml(x) {
   if (!S.st?.settings?.autoPilot || x.status !== 'awaiting') return '';
-  return `<div id="apBanner" class="ap-banner">🤖 ${t('ap.on')}</div>`;
+  return `<div id="apBanner" class="ap-banner">◇ ${t('ap.on')}</div>`;
 }
 
 // การ์ดตั้งค่า: เพิ่มสวิตช์โหมดอัตโนมัติ
@@ -273,7 +305,7 @@ async function openPreview(x) {
     velo.web.nav(ex.id, 'reload');
     return;
   }
-  await wsAdd({ type: 'web', title: `👁 ${rel}`, url, taskId: x.id, role: 'preview' });
+  await wsAdd({ type: 'web', title: `${rel}`, url, taskId: x.id, role: 'preview' });
 }
 
 function reloadPreviewIfChanged(prev, fresh) {

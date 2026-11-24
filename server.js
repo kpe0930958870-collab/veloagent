@@ -6,7 +6,7 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
   loadSettings, saveSettings, loadSecrets, saveSecrets, log,
-  DATA_DIR, PENDING_DIR, LOCAL_DIR, APPDATA_DIR,
+  DATA_DIR, PENDING_DIR, LOCAL_DIR, APPDATA_DIR, OUTBOX_DIR, MIRROR_DIR,
 } from './lib/config.js';
 import { LocalStore, DriveStore, GoogleAuth, Repo } from './lib/storage.js';
 import { detectAll, geminiApi, agy, claudeCli, ollama } from './lib/providers.js';
@@ -16,6 +16,11 @@ import { exportMemory, memoryMarkdown, GLOBAL_TARGETS } from './lib/memexport.js
 import { Assistant, BUILDERS, WORKSPACE_ROOT, findGeminiApp } from './lib/assistant.js';
 import { launchBuilder, builderSpec, detectApps, Observer, exportWork } from './lib/builders.js';
 import { archiveTask, restoreTask, saveArtifactWork, deleteArtifactWork, saveWorkFile, tempDir } from './lib/works.js';
+import { Conductor } from './lib/conductor.js';
+import { syncToolOutputs } from './lib/toolsync.js';
+import { interpret, ACTIONS } from './lib/operator.js';
+import { proofCheck } from './lib/verify.js';
+import { list as listCheckpoints } from './lib/checkpoint.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -33,6 +38,7 @@ const observer = new Observer(() => repo, task => assistant.save(task));
 // ผู้คุมตรวจงานอัตโนมัติเมื่อไฟล์หยุดเปลี่ยน (เฉพาะเมื่อมี AI ในเครื่อง — ไม่เสีย token)
 observer.onIdle = async task => {
   if (settings.autoReview === false || !assistant.localModel()) return;
+  if (conductor.owns(task.id)) return; // ศูนย์คุมงานตรวจเองทุกรอบอยู่แล้ว
   const last = (task.reviews || []).at(-1);
   if ((task.reviews || []).length >= (settings.maxRounds || 3) + 3) return; // กันวนไม่รู้จบ
   void last;
@@ -75,6 +81,9 @@ async function backfillWorks() {
   if (n) { repo.touch('index.json'); log('backfill works', n); }
 }
 
+// ศูนย์คุมงาน: AI ในเครื่องเดินคิวภารกิจเอง (สร้าง → ตรวจ → แก้ จนผ่าน)
+const conductor = new Conductor({ assistant, getRepo: () => repo, getSettings: () => settings, t, finishTask });
+
 const running = new Map(); // chatId -> AbortController
 let oauthPending = null;
 
@@ -94,8 +103,10 @@ async function makeRepo() {
     const sec = await loadSecrets();
     if (settings.driveClientId && sec.driveClientSecret && sec.driveRefreshToken) {
       const auth = new GoogleAuth({ clientId: settings.driveClientId, clientSecret: sec.driveClientSecret, refreshToken: sec.driveRefreshToken });
-      const r = new Repo(new DriveStore(auth), new LocalStore(PENDING_DIR), 'drive');
-      await r.init();
+      migrateOldPending();
+      const r = new Repo(new DriveStore(auth), new LocalStore(OUTBOX_DIR), 'drive', new LocalStore(MIRROR_DIR));
+      r.onHealth = onDriveHealth;
+      await r.init(); // Drive ล่มก็เปิดได้ — ข้อมูลใหม่เข้าคิวบน D:
       return r;
     }
     settings.storage = 'local';
@@ -104,6 +115,62 @@ async function makeRepo() {
   const r = new Repo(new LocalStore(DATA_DIR), null, 'local');
   await r.init();
   return r;
+}
+
+// คิวรุ่นเก่าอยู่บน C: (%LOCALAPPDATA%\VeloAgent\pending) → ย้ายไปคิวใหม่บน D:
+function migrateOldPending() {
+  if (path.resolve(PENDING_DIR) === path.resolve(OUTBOX_DIR) || !fs.existsSync(PENDING_DIR)) return;
+  fs.mkdirSync(OUTBOX_DIR, { recursive: true });
+  for (const f of fs.readdirSync(PENDING_DIR)) {
+    const dst = path.join(OUTBOX_DIR, f);
+    if (!fs.existsSync(dst)) fs.copyFileSync(path.join(PENDING_DIR, f), dst);
+    fs.unlinkSync(path.join(PENDING_DIR, f));
+  }
+}
+
+// ---------------- สุขภาพ Drive: ตรวจทุก 10 นาที (มีปัญหา: ทุก 1 นาที) ----------------
+const HEALTH_MSG = {
+  offline: 'เชื่อมต่อ Google Drive ไม่ได้ (เน็ตหลุด) — งานใหม่เก็บไว้ชั่วคราวบนไดรฟ์ D: แล้วจะส่งขึ้นเองเมื่อเน็ตกลับมา',
+  auth: 'สิทธิ์เข้าถึง Google Drive หมดอายุหรือถูกถอน — ไปที่ ตั้งค่า แล้วเชื่อม Drive ใหม่ ระหว่างนี้งานเก็บไว้บนไดรฟ์ D:',
+  full: 'พื้นที่ Google เต็ม — Drive ไม่รับไฟล์ใหม่ งานใหม่เก็บไว้บนไดรฟ์ D: ลบไฟล์ใน Drive/Gmail/Photos แล้วระบบจะส่งขึ้นเอง',
+  critical: 'พื้นที่ Google ใกล้เต็มมาก (เกิน 95%) — ควรลบไฟล์ใน Drive/Gmail/Photos ก่อนเต็ม',
+  warn: 'พื้นที่ Google ใช้ไปเกิน 80% แล้ว',
+  busy: 'Google Drive ขัดข้องชั่วคราว — งานเก็บไว้บนไดรฟ์ D: แล้วจะส่งขึ้นเอง',
+  error: 'ส่งข้อมูลขึ้น Google Drive ไม่สำเร็จ — งานเก็บไว้บนไดรฟ์ D: แล้วจะลองใหม่',
+  ok: 'Google Drive กลับมาใช้ได้แล้ว — ส่งงานที่ค้างขึ้นเรียบร้อย',
+};
+let healthTimer = null;
+function onDriveHealth(prev, next) {
+  next.notice = HEALTH_MSG[next.state] || '';
+  next.noticeId = Date.now(); // ให้หน้าจอรู้ว่ามีเรื่องใหม่ต้องแจ้ง (แจ้งครั้งเดียวต่อการเปลี่ยนสถานะ)
+  if (next.state === 'ok' && prev.state === 'unknown') next.notice = ''; // เปิดโปรแกรมปกติ ไม่ต้องแจ้ง
+  if (next.state === 'ok' && prev.state !== 'unknown') backfillWorks().catch(e => log('backfill after recovery', e.message));
+  scheduleHealth();
+}
+function scheduleHealth(ms) {
+  clearTimeout(healthTimer);
+  const bad = repo?.health && !['ok', 'warn', 'local', 'unknown'].includes(repo.health.state);
+  healthTimer = setTimeout(runHealth, ms ?? (bad ? 60_000 : 600_000));
+  healthTimer.unref?.();
+}
+async function runHealth() {
+  try { if (repo?.kind === 'drive') await repo.checkHealth(); } catch (e) { log('health', e.message); }
+  await runToolSync();
+  scheduleHealth();
+}
+// ผลงานของเครื่องมือ Claude Code → Drive (ทุกครั้งที่ตรวจสุขภาพและ Drive เขียนได้)
+let toolSyncing = null;
+async function runToolSync() {
+  if (toolSyncing || repo?.kind !== 'drive' || !repo.writable) return toolSyncing;
+  toolSyncing = syncToolOutputs(repo, { workspaceRoot: WORKSPACE_ROOT, extraDirs: settings.toolSyncDirs || [] })
+    .catch(e => { log('toolsync', e.message); return { error: e.message }; })
+    .finally(() => { toolSyncing = null; });
+  return toolSyncing;
+}
+function healthView() {
+  const h = repo?.health || {};
+  return { state: h.state, message: h.message, notice: h.notice || '', noticeId: h.noticeId || 0, since: h.since, checkedAt: h.checkedAt,
+    quota: h.quota, outbox: h.outbox || 0, outboxDir: OUTBOX_DIR, writable: repo?.writable, online: repo?.online };
 }
 
 // ---------------- helpers ----------------
@@ -116,7 +183,7 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     let b = '';
     req.setEncoding('utf-8');
-    req.on('data', c => { b += c; if (b.length > 5_000_000) req.destroy(); });
+    req.on('data', c => { b += c; if (b.length > 25_000_000) req.destroy(); });
     req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { reject(new Error('JSON ไม่ถูกต้อง')); } });
     req.on('error', reject);
   });
@@ -124,6 +191,9 @@ function readBody(req) {
 
 async function publicState() {
   const sec = await loadSecrets();
+  if (ollama.installed && !ollama.models.length) {
+    await ollama.loadModels().catch(() => {});
+  }
   return {
     settings: { ...settings },
     connections: {
@@ -132,7 +202,7 @@ async function publicState() {
       geminiKey: sec.geminiApiKey ? '••••' + sec.geminiApiKey.slice(-4) : '',
       drive: Boolean(sec.driveRefreshToken),
     },
-    storage: { kind: repo.kind, lastError: repo.lastError, pendingWrites: repo.dirty.size, localDir: DATA_DIR, settingsDir: APPDATA_DIR,
+    storage: { kind: repo.kind, lastError: repo.lastError, pendingWrites: repo.dirty.size, localDir: DATA_DIR, settingsDir: APPDATA_DIR, health: healthView(),
       worksUrl: repo.kind === 'drive' && repo.store.sub?.works ? `https://drive.google.com/drive/folders/${repo.store.sub.works}` : null },
     catalog: engine.catalog(),
     projects: repo.index.projects,
@@ -246,8 +316,8 @@ async function handle(req, res) {
       return json(res, 200, { added });
     }
     if (seg[3] === 'send' && req.method === 'POST') {
-      const { text, model } = await readBody(req);
-      if (!text?.trim()) return json(res, 400, { error: t('emptyMessage') });
+      const { text, model, attachments } = await readBody(req);
+      if (!text?.trim() && (!attachments || !attachments.length)) return json(res, 400, { error: t('emptyMessage') });
       if (running.has(chat.id)) return json(res, 409, { error: t('chatBusy') });
       const ac = new AbortController();
       running.set(chat.id, ac);
@@ -256,7 +326,7 @@ async function handle(req, res) {
       res.on('close', () => { if (!res.writableFinished) ac.abort(); });
       const project = repo.index.projects.find(x => x.id === chat.projectId);
       try {
-        const msg = await engine.send({ chat, project, text: text.trim(), modelValue: model, signal: ac.signal, emit });
+        const msg = await engine.send({ chat, project, text: (text || '').trim(), attachments, modelValue: model, signal: ac.signal, emit });
         emit({ type: 'done', message: msg, title: chat.title });
       } catch (e) {
         emit({ type: 'error', text: e.message });
@@ -268,9 +338,6 @@ async function handle(req, res) {
     }
   }
 
-  // ----- artifacts -----
-  if (p === '/api/artifacts' && req.method === 'GET') {
-    const pid = url.searchParams.get('projectId');
   // ----- ชิ้นงาน: บันทึกไฟล์ (เช่น ภาพ PNG จากตัวแก้ภาพ) ลง Drive ตามหมวด -----
   if (p === '/api/works' && req.method === 'POST') {
     const { name, dataBase64, text } = await readBody(req);
@@ -281,6 +348,9 @@ async function handle(req, res) {
     } catch (e) { return json(res, 200, { ok: false, error: e.message }); }
   }
 
+  // ----- artifacts -----
+  if (p === '/api/artifacts' && req.method === 'GET') {
+    const pid = url.searchParams.get('projectId');
     return json(res, 200, repo.index.artifacts.filter(a => !pid || a.projectId === pid).sort((a, b) => b.created - a.created));
   }
   if (p === '/api/artifacts' && req.method === 'POST') {
@@ -290,30 +360,32 @@ async function handle(req, res) {
     repo.set(`artifact_${a.id}.json`, { ...a, content });
     repo.index.artifacts.push(a);
     repo.touch('index.json');
+    // สำเนาเป็นไฟล์จริงใน ชิ้นงาน/<หมวด>/ บน Drive (เปิดดู/ค้นหาใน Drive ได้)
+    saveArtifactWork(repo, a, content).then(f => { if (f) { a.driveFile = f; repo.touch('index.json'); } }).catch(e => log('artifact to drive', e.message));
     return json(res, 200, a);
   }
   if (seg[1] === 'artifacts' && seg[2]) {
-    // สำเนาเป็นไฟล์จริงใน ชิ้นงาน/<หมวด>/ บน Drive (เปิดดู/ค้นหาใน Drive ได้)
-    saveArtifactWork(repo, a, content).then(f => { if (f) { a.driveFile = f; repo.touch('index.json'); } }).catch(e => log('artifact to drive', e.message));
     if (req.method === 'GET') {
       const a = await repo.load(`artifact_${seg[2]}.json`);
       return a ? json(res, 200, a) : json(res, 404, { error: t('notFound') });
     }
     if (req.method === 'DELETE') {
+      const meta = repo.index.artifacts.find(a => a.id === seg[2]);
+      deleteArtifactWork(repo, meta).catch(e => log('artifact drive delete', e.message));
       repo.remove(`artifact_${seg[2]}.json`);
       repo.index.artifacts = repo.index.artifacts.filter(a => a.id !== seg[2]);
       repo.touch('index.json');
-      const meta = repo.index.artifacts.find(a => a.id === seg[2]);
-      deleteArtifactWork(repo, meta).catch(e => log('artifact drive delete', e.message));
       return json(res, 200, { ok: true });
     }
   }
 
   // ----- smart assistant tasks -----
   if (p === '/api/tasks' && req.method === 'POST') {
-    const { goal, projectId } = await readBody(req);
-    if (!goal?.trim()) return json(res, 400, { error: t('needText') });
-    const task = await assistant.create({ goal: goal.trim().slice(0, 4000), projectId });
+    const { goal, projectId, attachments } = await readBody(req);
+    const atts = Array.isArray(attachments) ? attachments : [];
+    if (!goal?.trim() && !atts.length) return json(res, 400, { error: t('needText') });
+    const finalGoal = (goal || (atts[0] ? `ไฟล์: ${atts[0].name}` : '')).trim().slice(0, 4000);
+    const task = await assistant.create({ goal: finalGoal, projectId, attachments: atts });
     return json(res, 200, task);
   }
   if (seg[1] === 'tasks' && seg[2]) {
@@ -370,11 +442,11 @@ async function handle(req, res) {
       const b = BUILDERS.includes(builder) ? builder : task.plan.builder;
       if (!task.files?.['brief.md']) return json(res, 400, { error: t('notFound') });
       task.plan.builder = b;
+      // งานที่เก็บขึ้น Drive แล้ว → ดึงไฟล์กลับมาที่เดิมก่อนเปิดแก้ต่อ
+      if (task.archive && task.workspace && !fs.existsSync(task.workspace)) await restoreTask(repo, task);
       const mem = memoryMarkdown(repo.memory.items, repo.index.projects, { projectId: task.projectId });
       const r = embedded ? builderSpec(task, b, settings, mem) : launchBuilder(task, b, settings, mem);
       if (r.mode !== 'chat') {
-      // งานที่เก็บขึ้น Drive แล้ว → ดึงไฟล์กลับมาที่เดิมก่อนเปิดแก้ต่อ
-      if (task.archive && task.workspace && !fs.existsSync(task.workspace)) await restoreTask(repo, task);
         const first = task.status !== 'building' || !task.observe;
         task.status = 'building';
         const build = task.plan.steps.find(s => s.kind === 'build');
@@ -437,6 +509,55 @@ async function handle(req, res) {
     }
   }
 
+  // ----- ศูนย์คุมงาน (Conductor) -----
+  if (p === '/api/conductor' && req.method === 'GET') return json(res, 200, conductor.publicState());
+  if (p === '/api/conductor/pause' && req.method === 'POST') { conductor.state.paused = true; conductor.note('pause'); return json(res, 200, conductor.publicState()); }
+  if (p === '/api/conductor/resume' && req.method === 'POST') {
+    conductor.state.paused = false; conductor.state.limitUntil = null; conductor.note('resume');
+    conductor.tick().catch(() => {});
+    return json(res, 200, conductor.publicState());
+  }
+  if (p === '/api/conductor/missions' && req.method === 'POST') {
+    const { goal, projectId, approve } = await readBody(req);
+    try { return json(res, 200, conductor.add({ goal, projectId, approve })); } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/conductor/command' && req.method === 'POST') {
+    // ผู้ควบคุมเครื่อง: ภาษาพูด → การกระทำที่อนุญาต (AI ตีความ = ต้องยืนยันก่อนถ้ามีผลจริง)
+    const { text, apps, intent: confirmed, projectId, approve } = await readBody(req);
+    const appNames = Array.isArray(apps) ? apps.map(String).slice(0, 60) : [];
+    let intent = confirmed && ACTIONS[confirmed.action] ? { ...confirmed, confirm: false } : await interpret(assistant, String(text || '').slice(0, 2000), appNames);
+    if (intent.confirm) return json(res, 200, { intent, needConfirm: true });
+    let result = null;
+    const a = intent.args || {};
+    if (intent.action === 'add_mission') result = conductor.add({ goal: a.goal || text, projectId, approve });
+    else if (intent.action === 'pause') { conductor.state.paused = true; conductor.note('pause'); }
+    else if (intent.action === 'resume') { conductor.state.paused = false; conductor.state.limitUntil = null; conductor.note('resume'); conductor.tick().catch(() => {}); }
+    else if (intent.action === 'stop_mission') { const m = conductor.find(a.no); if (m) result = await conductor.action(m, 'stop'); }
+    else if (intent.action === 'open_task') { const m = conductor.find(a.no); result = m ? { taskId: m.taskId } : null; }
+    if (['status', 'report', 'pause', 'resume'].includes(intent.action)) result = { digest: conductor.digest(intent.action === 'report' ? Date.now() - 24 * 3600_000 : 0), state: conductor.publicState() };
+    return json(res, 200, { intent, result });
+  }
+  if (seg[1] === 'conductor' && seg[2] === 'missions' && seg[3]) {
+    const m = conductor.find(seg[3]);
+    if (!m) return json(res, 404, { error: t('notFound') });
+    if (!seg[4] && req.method === 'DELETE') { conductor.remove(m); return json(res, 200, { ok: true }); }
+    if (!seg[4] && req.method === 'GET') return json(res, 200, m);
+    if (seg[4] && req.method === 'POST') {
+      try { return json(res, 200, await conductor.action(m, seg[4], await readBody(req))); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+  }
+  // ด่านพิสูจน์งาน + จุดบันทึก ใช้กับงานใดก็ได้ (รวมงานที่ผู้ใช้เปิดตัวสร้างงานเอง)
+  if (seg[1] === 'tasks' && seg[2] && ['proof', 'checkpoints', 'rollback'].includes(seg[3])) {
+    const task = await repo.load(`task_${seg[2]}.json`);
+    if (!task) return json(res, 404, { error: t('notFound') });
+    if (seg[3] === 'proof') return json(res, 200, proofCheck(task.workspace));
+    if (seg[3] === 'checkpoints') return json(res, 200, listCheckpoints(task.workspace));
+    if (seg[3] === 'rollback' && req.method === 'POST') {
+      const { hash } = await readBody(req);
+      try { return json(res, 200, { ok: true, checkpoint: conductor.rollback(task, hash) }); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+  }
+
   // ----- AI ในเครื่อง (Ollama) -----
   if (p === '/api/local' && req.method === 'GET') {
     await ollama.loadModels();
@@ -448,7 +569,8 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
     try {
       await ollama.pull(model, pr => { try { res.write(JSON.stringify(pr) + '\n'); } catch { /* closed */ } });
-      if (!settings.localModel || !ollama.models.some(m => m.id === settings.localModel)) { settings.localModel = model; saveSettings(settings); }
+      settings.localModel = model;
+      saveSettings(settings);
       res.write(JSON.stringify({ status: 'done' }) + '\n');
     } catch (e) { res.write(JSON.stringify({ error: e.message }) + '\n'); }
     res.end();
@@ -487,7 +609,7 @@ async function handle(req, res) {
   // ----- settings -----
   if (p === '/api/settings' && req.method === 'POST') {
     const b = await readBody(req);
-    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore', 'autoRoute', 'escalate']) if (b[k] !== undefined) settings[k] = b[k];
+    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore', 'autoRoute', 'escalate', 'conductor', 'conductorHours', 'conductorIdleMinutes', 'conductorNightStart', 'conductorNightEnd', 'conductorModel', 'proofGate', 'conductorQuality', 'conductorShell', 'conductorJudge', 'conductorJudgeMin']) if (b[k] !== undefined) settings[k] = b[k];
     saveSettings(settings);
     return json(res, 200, { ok: true });
   }
@@ -517,6 +639,12 @@ async function handle(req, res) {
   }
 
   // ----- Google Drive -----
+  if (p === '/api/drive/health' && req.method === 'GET') return json(res, 200, healthView());
+  if (p === '/api/drive/sync-tools' && req.method === 'POST') return json(res, 200, (await runToolSync()) || { skipped: 'busy-or-unavailable' });
+  if (p === '/api/drive/check' && req.method === 'POST') {
+    if (repo.kind === 'drive') { await repo.flush(); await repo.checkHealth(); scheduleHealth(); }
+    return json(res, 200, healthView());
+  }
   if (p === '/api/drive/connect' && req.method === 'POST') {
     const { clientId, clientSecret } = await readBody(req);
     if (!clientId || !clientSecret) return json(res, 400, { error: t('needDriveCreds') });
@@ -612,7 +740,7 @@ function serveStatic(p, res) {
 const server = http.createServer((req, res) => {
   handle(req, res).catch(e => {
     log('route error', req.url, e);
-    if (!res.headersSent) json(res, 500, { error: e.message });
+    if (!res.headersSent) json(res, e.code === 'DRIVE_UNAVAILABLE' ? 503 : 500, { error: e.message });
     else res.end();
   });
 });
@@ -632,8 +760,8 @@ server.on('error', e => {
     const sec = await loadSecrets();
     geminiApi.apiKey = sec.geminiApiKey || null;
     repo = await makeRepo().catch(async e => {
-      log('storage init failed, falling back to local', e.message);
-      settings.storage = 'local';
+      // ไม่เปลี่ยน settings.storage ถาวร — ครั้งหน้าเปิดจะลอง Drive อีก (เดิมสลับเป็น local เงียบๆ แล้วข้อมูลไม่ขึ้น Drive)
+      log('storage init failed, using local for this run only', e.message);
       const r = new Repo(new LocalStore(DATA_DIR), null, 'local');
       await r.init();
       r.lastError = `เชื่อม Drive ไม่ได้: ${e.message}`;
@@ -642,11 +770,12 @@ server.on('error', e => {
     server.listen(PORT, '127.0.0.1', () => {
       log(`VeloAgent running at ${ORIGIN} (storage: ${repo.kind}, data: ${LOCAL_DIR})`);
       openWindow();
+      backfillWorks().catch(e => log('backfill works', e.message));
+      scheduleHealth(5_000);
     });
     Promise.all([agy.loadModels(), geminiApi.loadModels(), ollama.loadModels()]).then(() => engine.resolveClaudeAliases()).catch(() => {});
   } catch (e) {
     log('startup failed', e);
-      backfillWorks().catch(e => log('backfill works', e.message));
     process.exit(1);
   }
 })();

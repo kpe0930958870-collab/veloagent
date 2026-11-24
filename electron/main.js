@@ -1,5 +1,5 @@
 // VeloAgent — โปรแกรมหลัก (Electron): เซิร์ฟเวอร์เดิม + หน้าต่างเดียว + ช่องเว็บ (WebContentsView) + ช่อง Terminal (node-pty)
-import { app, BrowserWindow, WebContentsView, ipcMain, session, shell, clipboard, screen, desktopCapturer, Notification } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, session, shell, clipboard, screen, desktopCapturer, Notification, dialog, powerMonitor } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import pty from '@lydell/node-pty';
@@ -7,6 +7,7 @@ import fs from 'fs';
 import { spawn } from 'child_process';
 import { Dock } from './dock.js';
 import { registerApps } from './apps.js';
+import { renderCheck } from './rendercheck.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -49,12 +50,22 @@ const dock = new Dock(
 // อนุญาตเฉพาะหน้าของ VeloAgent เองให้เรียก IPC (กันเว็บอื่นสั่งเปิด Terminal)
 const trusted = e => (e.senderFrame?.url || '').startsWith(ORIGIN);
 
+// รอเซิร์ฟเวอร์พร้อม (ตอนเก็บข้อมูลบน Drive อาจนาน 10–30 วิ ถ้าเน็ตช้า) — เดิมรอแค่ 15 วิ แล้วโหลดหน้าไม่ขึ้น
 async function waitServer() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 360; i++) {
     try { const r = await fetch(`${ORIGIN}/api/ping`, { method: 'POST' }); if (r.ok) return; } catch { /* not yet */ }
     await new Promise(r => setTimeout(r, 250));
   }
 }
+
+// หน้า "กำลังเปิด…" แสดงทันทีที่กดไอคอน (ก่อนหน้านี้หน้าต่างไม่โผล่จนกว่าเซิร์ฟเวอร์+Drive จะพร้อม → ผู้ใช้กดซ้ำหลายครั้ง)
+const SPLASH = `<!doctype html><meta charset="utf-8"><title>VeloAgent</title>
+<style>html,body{margin:0;height:100%;background:#0B0F17;color:#94A3B8;font:13px Inter,"Segoe UI","Leelawadee UI",sans-serif}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+b{color:#F8FAFC;font-size:20px;font-weight:600;letter-spacing:-.01em}
+.l{width:220px;height:2px;background:#1E293B;border-radius:2px;overflow:hidden}.l::before{content:"";display:block;width:60px;height:100%;background:#3B82F6;border-radius:2px;animation:m 1.1s ease-in-out infinite alternate}
+@keyframes c{50%{opacity:0}}@keyframes m{from{transform:translateX(0)}to{transform:translateX(160px)}}</style>
+<b>VeloAgent</b><div class="l"></div><div>กำลังเปิด…</div>`;
 
 function cleanUA(ua) {
   return ua.replace(/\s*(Electron|VeloAgent|veloagent)\/[\d.]+/gi, '');
@@ -69,9 +80,6 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  await import(pathToFileURL(path.join(ROOT, 'server.js')).href);
-  await waitServer();
-
   const ses = session.fromPartition(PART);
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
 
@@ -90,7 +98,6 @@ app.whenReady().then(async () => {
   });
   win.webContents.on('zoom-changed', () => win.webContents.setZoomFactor(1));
   win.webContents.on('did-finish-load', () => { win.webContents.setZoomFactor(1); win.webContents.setVisualZoomLevelLimits(1, 1); });
-  win.loadURL(`${ORIGIN}/`);
   win.on('closed', () => { win = null; });
   win.on('focus', () => win.flashFrame(false));
   // หน้าต่างแอปที่ Dock ไว้ ไหลตาม VeloAgent
@@ -100,6 +107,15 @@ app.whenReady().then(async () => {
   screen.on('display-metrics-changed', () => { dock.resetInsets(); dock.reapplyAll(); });
   // (4) แอปที่ซ่อนอยู่ถูกเปิดจากทางอื่น → พา VeloAgent ขึ้นมาและสลับไปที่ช่องนั้น
   dock.onSurface = id => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } send('dock:surface', id); };
+
+  // โชว์หน้าต่างพร้อมหน้า "กำลังเปิด…" ก่อน แล้วค่อยเริ่มเซิร์ฟเวอร์ (เชื่อม Drive ฯลฯ) — โหลดหน้าจริงเมื่อพร้อม
+  win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(SPLASH));
+  // ศูนย์คุมงานใช้ดูว่าผู้ใช้ไม่ได้แตะเครื่องมากี่วินาที (โหมด 'ตอนฉันไม่อยู่')
+  globalThis.veloIdleSeconds = () => powerMonitor.getSystemIdleTime();
+  globalThis.veloRenderCheck = renderCheck;
+  await import(pathToFileURL(path.join(ROOT, 'server.js')).href);
+  await waitServer();
+  if (win) win.loadURL(`${ORIGIN}/`);
 });
 
 app.on('window-all-closed', () => app.quit());
@@ -114,7 +130,7 @@ app.on('before-quit', async e => {
   e.preventDefault();
   app._veloFlushed = true;
   for (const p of terms.values()) { try { p.kill(); } catch { /* ignore */ } }
-  try { dock.releaseAll(); } catch { /* ignore */ } // คืนหน้าต่างแอปให้เป็นปกติ
+  try { dock.closeAll(); } catch { /* ignore */ } // ปิดแอปที่เรียกมาไว้ในช่องไปพร้อมกัน (ไม่ให้ค้างบนจอ)
   try { await globalThis.veloShutdown?.(false); } catch { /* ignore */ }
   app.quit();
 });
@@ -306,7 +322,8 @@ ipcMain.handle('dock:open', async (e, id, opts) => {
   }
 });
 
-ipcMain.handle('dock:close', (e, id) => { if (trusted(e)) dock.release(id); });
+// ปุ่ม ✕ ของช่อง = ปิดแอปนั้นด้วย (เดิมแค่ปล่อยหน้าต่างออกมาค้างบนจอ)
+ipcMain.handle('dock:close', (e, id) => { if (trusted(e)) dock.close(id); });
 const COMBOS = { copyLast: [0x11, 0x10, 0x43] }; // Ctrl+Shift+C
 ipcMain.handle('dock:combo', (e, id, name) => (trusted(e) && COMBOS[name] ? dock.combo(id, COMBOS[name]) : false));
 // เรียกผู้ใช้: ไอคอนบนแถบงานกะพริบ + แจ้งเตือนของ Windows
@@ -366,3 +383,95 @@ ipcMain.handle('term:open', (e, id, opts) => {
 ipcMain.on('term:write', (e, id, data) => { if (trusted(e)) terms.get(id)?.write(data); });
 ipcMain.on('term:resize', (e, id, cols, rows) => { if (trusted(e)) { try { terms.get(id)?.resize(cols, rows); } catch { /* ignore */ } } });
 ipcMain.handle('term:kill', (e, id) => { if (trusted(e)) { try { terms.get(id)?.kill(); } catch { /* ignore */ } terms.delete(id); } });
+
+// ---------------- ส่งออกเป็น PDF โดยตรง (บันทึกไฟล์โดยตรง ไม่ผ่านหน้าต่างเครื่องพิมพ์) ----------------
+ipcMain.handle('pdf:save', async (e, { html, title }) => {
+  if (!trusted(e) || !win) return { ok: false, error: 'Unauthorized' };
+  const safeName = (title || 'document').replace(/[^\w\s\u0E00-\u0E7F.-]/g, '_').trim() + '.pdf';
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'บันทึกเอกสารเป็น PDF',
+    defaultPath: path.join(app.getPath('documents'), safeName),
+    filters: [{ name: 'PDF Document (*.pdf)', extensions: ['pdf'] }],
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+
+  const printWin = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: false, contextIsolation: true },
+  });
+
+  try {
+    const fullHtml = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${title || 'PDF'}</title>
+  <link rel="stylesheet" href="${ORIGIN}/vendor/katex.min.css">
+  <style>
+    @page { size: A4; margin: 18mm 15mm; }
+    body { font-family: 'Sarabun', 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 13.5pt; line-height: 1.7; color: #111; background: #fff; margin: 0; padding: 20px; }
+    h1, h2, h3, h4 { color: #0f172a; margin-top: 1.1em; margin-bottom: 0.4em; }
+    h1 { font-size: 19pt; border-bottom: 2px solid #3b82f6; padding-bottom: 6px; }
+    h2 { font-size: 15pt; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+    p { margin: 0.8em 0; }
+    .math-block { margin: 1em 0; text-align: center; }
+    .katex-display { margin: 0.8em 0 !important; }
+    .katex { font-size: 1.18em !important; color: #000; }
+    table { width: 100%; border-collapse: collapse; margin: 1.2em 0; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 11px; text-align: left; }
+    th { background: #f8fafc; font-weight: 600; }
+    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; font-size: 11pt; overflow-x: auto; }
+    code { font-family: 'Consolas', 'Courier New', monospace; background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-size: 11pt; }
+    ol, ul { padding-left: 24px; margin: 0.8em 0; }
+    li { margin-bottom: 0.35em; }
+    .doc-head { border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: baseline; }
+    .doc-title { font-size: 17pt; font-weight: bold; color: #1e293b; }
+    .doc-date { font-size: 10pt; color: #64748b; }
+    .codeblock { margin: 12px 0; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+    .codeblock .bar { background: #f1f5f9; padding: 4px 10px; font-size: 10pt; color: #64748b; border-bottom: 1px solid #e2e8f0; }
+    .codeblock .bar button { display: none; }
+  </style>
+</head>
+<body>
+  <div class="doc-head">
+    <div class="doc-title">${title || 'PDF'}</div>
+    <div class="doc-date">${new Date().toLocaleString('th-TH')} · VeloAgent</div>
+  </div>
+  <div class="doc-body">${html}</div>
+</body>
+</html>`;
+
+    await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fullHtml)}`);
+    await new Promise(r => setTimeout(r, 450));
+    const pdfBuffer = await printWin.webContents.printToPDF({
+      pageSize: 'A4',
+      printBackground: true,
+      margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },
+    });
+    await fs.promises.writeFile(filePath, pdfBuffer);
+    return { ok: true, filePath };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    try { printWin.destroy(); } catch { /* ignore */ }
+  }
+});
+
+// ---------------- ส่งออกเป็น DOCX โดยตรง ----------------
+ipcMain.handle('docx:save', async (e, { buffer, title }) => {
+  if (!trusted(e) || !win) return { ok: false, error: 'Unauthorized' };
+  const safeName = (title || 'document').replace(/[^\w\s\u0E00-\u0E7F.-]/g, '_').trim() + '.docx';
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'บันทึกเอกสารเป็น Word (.docx)',
+    defaultPath: path.join(app.getPath('documents'), safeName),
+    filters: [{ name: 'Word Document (*.docx)', extensions: ['docx'] }],
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+  try {
+    const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+    await fs.promises.writeFile(filePath, data);
+    return { ok: true, filePath };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});

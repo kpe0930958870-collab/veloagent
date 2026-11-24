@@ -127,7 +127,7 @@ function guideHtml(x) {
   if ((x.status === 'building' || x.status === 'done') && Object.keys(x.observe?.files || {}).length) {
     n.btn = (n.btn ? n.btn + ' ' : '') + `<button class="g-act" data-g="download">${t('g.btn.download')}</button>`;
   }
-  const icon = n.kind === 'do' ? '👉' : n.kind === 'ok' ? '✅' : '⏳';
+  const icon = n.kind === 'do' ? '→' : n.kind === 'ok' ? '✓' : '…';
   return `${stepperHtml(x)}<div id="nextStep" class="next-step ${n.kind}"><div class="ns-title">${icon} ${t(n.kind === 'do' ? 'g.youDo' : n.kind === 'ok' ? 'g.ok' : 'g.wait')}</div>
     <div class="ns-text">${n.text}</div>${n.btn ? `<div class="ns-actions">${n.btn}</div>` : ''}</div>`;
 }

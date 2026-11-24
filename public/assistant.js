@@ -1,9 +1,29 @@
 // VeloAgent — หน้าจอโหมดผู้ช่วยอัจฉริยะ (ใช้ตัวช่วยจาก app.js: t, api, esc, md, S, toast, fmtN, fmtTime, projName, openChat)
-const AS = { task: null, creating: false, poll: 0, tab: 'brief.md', autoDone: new Set() };
+const AS = { task: null, creating: false, poll: 0, tab: 'brief.md', autoDone: new Set(), attachments: [] };
 const COL = {}; // taskId -> ตัวเก็บคำตอบจาก Gemini อัตโนมัติ
 const VIA_APP = {}; // taskId -> true เมื่อขั้นค้นคว้าใช้แอป Gemini ตัวจริง (รับคำตอบผ่านคลิปบอร์ด)
-const STEP_ICON = { pending: '⬜', running: '🔄', done: '✅', failed: '❌', waiting: '⏸', manual: '⏳' };
+const STEP_ICON = { pending: '○', running: '◐', done: '✓', failed: '✗', waiting: '‖', manual: '…' };
 const ROLE_OF = { research: 'research', compare: 'controller', brief: 'writer' };
+
+function renderAsAttachList() {
+  const box = $('#asAttachList');
+  if (!box) return;
+  if (!AS.attachments || !AS.attachments.length) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = renderAttachItems(AS.attachments);
+}
+
+async function handleAsFiles(fileList) {
+  for (const file of fileList) {
+    const item = await parseFileAttachment(file);
+    if (item) AS.attachments.push(item);
+  }
+  renderAsAttachList();
+}
 
 async function renderAssistant() {
   $('#asProject').textContent = projName(S.project);
@@ -18,32 +38,76 @@ async function renderAssistant() {
 
 function renderNewTask() {
   AS.task = null;
+  AS.attachments = [];
   const r = S.st.roles || {};
   $('#taskView').innerHTML = `<div class="as-new">
     <p class="muted">${t('as.intro')}</p>
-    <textarea id="goalInput" rows="5" placeholder="${esc(t('as.goalPh'))}"></textarea>
+    <div class="composer-box as-composer-box" id="asComposerBox">
+      <div id="asAttachList" class="attach-list hidden"></div>
+      <textarea id="goalInput" rows="5" placeholder="${esc(t('as.goalPh'))}"></textarea>
+      <div class="composer-row as-composer-row">
+        <button id="asAttachBtn" class="icon-btn attach-btn" type="button" title="${esc(t('attachHint'))}">${svgIcon('paperclip')}</button>
+        <button id="asScreenCapBtn" class="icon-btn attach-btn" type="button" title="${esc(t('capHint'))}">${svgIcon('capture')}</button>
+        <input id="asFileAttachInput" type="file" multiple class="hidden" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.xml,.yaml,.yml,.pdf,.docx,.doc">
+      </div>
+    </div>
     <div class="as-roles"><b>${t('as.roles')}</b>
-      <div>🧭 ${t('role.controller')}: <code>${esc(r.controller || '—')}</code></div>
-      <div>🔎 ${t('role.research')}: <code>${esc(r.research || '—')}</code></div>
-      <div>📝 ${t('role.writer')}: <code>${esc(r.writer || '—')}</code></div>
-      <div>🛡️ ${t('role.supervisor')}: <code>${esc(r.supervisor || '—')}</code></div>
+      <div>${t('role.controller')}: <code>${esc(r.controller || '—')}</code></div>
+      <div>${t('role.research')}: <code>${esc(r.research || '—')}</code></div>
+      <div>${t('role.writer')}: <code>${esc(r.writer || '—')}</code></div>
+      <div>${t('role.supervisor')}: <code>${esc(r.supervisor || '—')}</code></div>
     </div>
     <button id="analyzeBtn" class="primary">${t('as.analyze')}</button>
   </div>`;
   $('#analyzeBtn').onclick = createTask;
   $('#goalInput').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) createTask(); });
+
+  const asAttachBtn = $('#asAttachBtn');
+  const asFileInput = $('#asFileAttachInput');
+  const asScreenCapBtn = $('#asScreenCapBtn');
+  const asAttachList = $('#asAttachList');
+  const asDropZone = $('#asComposerBox');
+
+  if (asAttachBtn && asFileInput) asAttachBtn.onclick = () => asFileInput.click();
+  if (asScreenCapBtn) asScreenCapBtn.onclick = () => captureScreenTo(AS.attachments, renderAsAttachList);
+  if (asFileInput) asFileInput.onchange = e => {
+    if (e.target.files?.length) handleAsFiles(e.target.files);
+    e.target.value = '';
+  };
+  if (asAttachList) asAttachList.onclick = e => {
+    const btn = e.target.closest('[data-att-del]');
+    if (btn) {
+      const idx = +btn.dataset.attDel;
+      AS.attachments.splice(idx, 1);
+      renderAsAttachList();
+    }
+  };
+  if (asDropZone) {
+    asDropZone.addEventListener('dragover', e => { e.preventDefault(); asDropZone.classList.add('drag-over'); });
+    asDropZone.addEventListener('dragleave', e => { e.preventDefault(); asDropZone.classList.remove('drag-over'); });
+    asDropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      asDropZone.classList.remove('drag-over');
+      if (e.dataTransfer.files?.length) handleAsFiles(e.dataTransfer.files);
+    });
+  }
 }
 
 async function createTask() {
   const goal = $('#goalInput').value.trim();
-  if (!goal || AS.creating) return;
+  const atts = [...(AS.attachments || [])];
+  if ((!goal && !atts.length) || AS.creating) return;
   AS.creating = true;
   const b = $('#analyzeBtn');
   b.disabled = true;
   b.textContent = t('as.analyzing');
   try {
-    const task = await api('/api/tasks', { method: 'POST', body: { goal, projectId: S.project } });
+    const task = await api('/api/tasks', {
+      method: 'POST',
+      body: { goal: goal || (atts[0] ? `ไฟล์: ${atts[0].name}` : ''), projectId: S.project, attachments: atts }
+    });
     AS.task = task;
+    AS.attachments = [];
     await loadState();
     renderAssistant();
     renderTask();
@@ -95,6 +159,21 @@ function renderTask() {
   let h = `<div class="as-head"><h2>${esc(x.title)}</h2><span class="pill st-${x.status}">${t('st.' + x.status)}</span></div>
     <div class="bar"><i style="width:${x.progress || 0}%"></i></div>
     <div class="muted goal">“${esc(x.goal)}”</div>`;
+  if (x.attachments?.length) {
+    h += `<div class="msg-attachments as-task-attachments">` + x.attachments.map(a => {
+      if (a.isImage || a.type?.startsWith('image/')) {
+        const src = a.preview || (a.data ? `data:${a.type || 'image/jpeg'};base64,${a.data}` : '');
+        return `<img class="msg-att-img" src="${src}" alt="${esc(a.name)}" title="${esc(a.name)}">`;
+      }
+      if (a.isWord || a.type?.includes('word')) {
+        return `<div class="msg-att-file"><span class="att-icon att-kind">DOCX</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+      }
+      if (a.isPdf || a.type === 'application/pdf') {
+        return `<div class="msg-att-file"><span class="att-icon att-kind">PDF</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+      }
+      return `<div class="msg-att-file"><span class="att-icon"></span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+    }).join('') + `</div>`;
+  }
   if (typeof guideHtml === 'function') h += guideHtml(x);
   if (!p) {
     h += x.status === 'planning' ? `<p>${t('as.analyzing')}</p>` : `<p class="bad">${esc(x.error || '')}</p>`;
@@ -106,20 +185,20 @@ function renderTask() {
   }
   // ---- การ์ดสรุปสั้นๆ: ทำอะไร ให้ใคร ใครสร้าง ----
   h += `<div class="as-summary">
-      <div>📦 <b>${t('as.deliverable')}:</b> ${esc(p.deliverable)}</div>
-      ${p.audience ? `<div>👥 <b>${t('as.audience')}:</b> ${esc(p.audience)}</div>` : ''}
-      ${p.deadline ? `<div>⏰ <b>${t('as.deadline')}:</b> ${esc(p.deadline)}</div>` : ''}
-      <div class="row"><b>🛠 ${t('as.builder')}</b><select id="tBuilder" ${editable ? '' : 'disabled'}>
+      <div><b>${t('as.deliverable')}:</b> ${esc(p.deliverable)}</div>
+      ${p.audience ? `<div><b>${t('as.audience')}:</b> ${esc(p.audience)}</div>` : ''}
+      ${p.deadline ? `<div><b>${t('as.deadline')}:</b> ${esc(p.deadline)}</div>` : ''}
+      <div class="row"><b>${t('as.builder')}</b><select id="tBuilder" ${editable ? '' : 'disabled'}>
         ${['claude-code', 'antigravity', 'claude-desktop', 'gemini-app', 'chat'].map(b => `<option value="${b}" ${b === p.builder ? 'selected' : ''}>${t('builder.' + b)}</option>`).join('')}
-      </select></div>${p.builderWhy ? `<div class="muted small-text">💡 ${esc(p.builderWhy)}</div>` : ''}
+      </select></div>${p.builderWhy ? `<div class="muted small-text">${esc(p.builderWhy)}</div>` : ''}
     </div>`;
-  if (p.questions?.length && editable) h += `<div class="as-q"><b>❓ ${t('as.questions')}</b><ul>${p.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>`;
+  if (p.questions?.length && editable) h += `<div class="as-q"><b>${t('as.questions')}</b><ul>${p.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>`;
   h += autoPilotBannerHtml(x);
 
   // ---- ค้นคว้าผ่านแอป Gemini (เป็นขั้นที่ต้องทำ จึงแสดงเต็ม) ----
   if (x.status === 'waiting_user' && x.manual) {
     h += `<div class="manual-box">
-      <h3>🔎 ${t('man.title')}</h3>
+      <h3>${t('man.title')}</h3>
       <ol>
         <li>${t('man.s1')}</li>
         <li>${t('man.s2')}</li>
@@ -148,15 +227,15 @@ function renderTask() {
   // ---- รายละเอียด (พับไว้ เปิดเองเฉพาะตอนที่ต้องอ่าน) ----
   const r = p.review;
   if (r) {
-    h += `<details class="fold" ${editable ? 'open' : ''}><summary>🛡️ ${t('sv.planTitle')} <b>${r.score}/10</b>
+    h += `<details class="fold" ${editable ? 'open' : ''}><summary>${t('sv.planTitle')} <b>${r.score}/10</b>
       <span class="pill ${r.verdict === 'ok' ? 'approved' : 'pending'}">${t(r.verdict === 'ok' ? 'sv.ok' : 'sv.improve')}</span></summary>${supervisorPlanHtml(x)}</details>`;
   }
-  h += `<details class="fold" ${editable || x.status === 'running' ? 'open' : ''}><summary>📋 ${t('as.plan')} <span class="muted small-text">${t('as.foldSteps', { n: p.steps.length })} · ${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</span></summary><div class="steps">`;
+  h += `<details class="fold" ${editable || x.status === 'running' ? 'open' : ''}><summary>${t('as.plan')} <span class="muted small-text">${t('as.foldSteps', { n: p.steps.length })} · ${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</span></summary><div class="steps">`;
   p.steps.forEach((st, i) => {
     const role = ROLE_OF[st.kind];
     const who = st.by || (role ? (S.st.roles || {})[role] : t('builder.' + p.builder));
     h += `<div class="step st-${st.status}" data-id="${st.id}">
-      <div class="step-top"><span class="ic">${STEP_ICON[st.status] || '⬜'}</span><b>${i + 1}. ${t('kind.' + st.kind)}</b> — ${esc(st.title)}
+      <div class="step-top"><span class="ic">${STEP_ICON[st.status] || '○'}</span><b>${i + 1}. ${t('kind.' + st.kind)}</b> — ${esc(st.title)}
         <span class="who">${esc(who || '')}</span>
         ${editable && !['brief', 'build'].includes(st.kind) ? `<button class="ghost small danger rm" title="${esc(t('as.removeStep'))}">✕</button>` : ''}</div>
       ${editable ? `<textarea class="detail" rows="2">${esc(st.detail)}</textarea>` : (st.detail ? `<div class="muted small-text">${esc(st.detail)}</div>` : '')}
@@ -169,7 +248,7 @@ function renderTask() {
   if (x.files && Object.keys(x.files).length) {
     const tabs = [...Object.keys(x.files), 'sources'];
     if (!tabs.includes(AS.tab)) AS.tab = tabs[0];
-    h += `<details class="fold" id="foldFiles" ${AS.filesOpen ? 'open' : ''}><summary>📄 ${t('as.foldFiles')}</summary>
+    h += `<details class="fold" id="foldFiles" ${AS.filesOpen ? 'open' : ''}><summary>${t('as.foldFiles')}</summary>
       <div class="tabs">${tabs.map(tb => `<button class="tab ${tb === AS.tab ? 'active' : ''}" data-tab="${tb}">${tb === 'sources' ? t('as.sources', { n: x.research.sources.length }) : tb}</button>`).join('')}</div>
       <div class="tab-body bubble">${AS.tab === 'sources'
         ? `<ol>${x.research.sources.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></li>`).join('')}</ol>`
@@ -381,7 +460,7 @@ function setCollectMsg(taskId) {
   const el = AS.task?.id === taskId ? $('#mCollect') : null;
   if (!el || !st) return;
   if (st.secs != null) {
-    el.innerHTML = `✅ ${t('auto.countdown', { n: st.secs })} <button id="mCancelAuto" class="small">${t('auto.cancel')}</button>`;
+    el.innerHTML = `✓ ${t('auto.countdown', { n: st.secs })} <button id="mCancelAuto" class="small">${t('auto.cancel')}</button>`;
     $('#mCancelAuto').onclick = () => { stopCollect(taskId); el.textContent = t('auto.cancelled'); };
   } else el.textContent = st.msg || '';
 }
@@ -456,13 +535,13 @@ function renderWatch(x, appName, auto) {
   const files = Object.entries(o.files || {}).sort((a, b) => b[1].mtime - a[1].mtime);
   const last = (x.progressNotes || []).at(-1);
   let h = `<div class="watch">
-    <div class="watch-head"><b>${x.status === 'done' ? '✅ ' + t('bd.doneTitle') : '👀 ' + t('bd.watching', { app: appName })}</b>
+    <div class="watch-head"><b>${x.status === 'done' ? '✓ ' + t('bd.doneTitle') : '◎ ' + t('bd.watching', { app: appName })}</b>
       <span class="muted small-text">${t('bd.readonly')}</span></div>`;
   if (last) {
     h += `<div class="pnote"><div class="bar"><i style="width:${last.percent}%"></i></div>
       <div><b>${last.percent}%</b> — ${esc(last.note)} <span class="muted small-text">(${fmtTime(last.ts)})</span></div>
-      ${last.done.length ? `<div class="small-text">✅ ${last.done.map(esc).join(' · ')}</div>` : ''}
-      ${last.next.length ? `<div class="small-text">➡️ ${last.next.map(esc).join(' · ')}</div>` : ''}</div>`;
+      ${last.done.length ? `<div class="small-text">✓ ${last.done.map(esc).join(' · ')}</div>` : ''}
+      ${last.next.length ? `<div class="small-text">→ ${last.next.map(esc).join(' · ')}</div>` : ''}</div>`;
   }
   if (o.agent?.lastText) {
     h += `<div class="agent-last"><div class="muted small-text">${t('bd.agentLast', { app: appName, n: o.agent.turns, tools: o.agent.tools })}</div><div class="bubble">${md(o.agent.lastText)}</div></div>`;
@@ -528,3 +607,8 @@ async function handoffTask() {
 }
 
 $('#newTaskBtn').onclick = () => { AS.task = null; renderAssistant(); };
+
+$('#taskView') && $('#taskView').addEventListener('click', e => {
+  const img = e.target.closest('.msg-att-img');
+  if (img) showImageModal(img.src, img.alt || img.title || 'Image');
+});

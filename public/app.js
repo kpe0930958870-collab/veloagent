@@ -12,11 +12,24 @@ const S = {
   codeSeq: 0,
   artifact: null,
   lang: 'th',
+  attachments: [],
 };
 
 // ---------------- i18n ----------------
+// ข้อความหน้าจอไม่มีอีโมจิ (ตาม design system): อีโมจิสถานะ → เครื่องหมายตัวอักษร, อีโมจิประดับ → ลบทิ้ง (ทั้งต้น กลาง ท้ายข้อความ)
+// ใช้กับข้อความ UI (t) และชื่อแชทเก่า — ไม่ใช้กับเนื้อหาที่ผู้ใช้/AI พิมพ์ในแชท
+const EMOJI_MARK = [[/✅|✔️?|☑️?/gu, '✓'], [/❌|✖️?/gu, '✗'], [/⏳|⌛/gu, '…'], [/🔄|🔁/gu, '↻'], [/⬇️?/gu, '↓'], [/↩️?/gu, '←'], [/▶️?/gu, '›'], [/⚠️?/gu, '!'], [/🟠|🔵|🔷|🟢|🔴/gu, '•']];
+const EMOJI_ANY = /\p{Extended_Pictographic}[️‍⃣]*\s?/gu;
+function deEmoji(s) {
+  if (typeof s !== 'string' || !/\p{Extended_Pictographic}/u.test(s)) return s;
+  let out = s.replace(/^(?:\p{Extended_Pictographic}[️‍⃣]*\s*)+/u, ''); // อีโมจินำหน้าป้าย = ประดับ → ลบ
+  for (const [re, to] of EMOJI_MARK) out = out.replace(re, to);                     // กลางประโยค = สถานะ → เครื่องหมาย
+  out = out.replace(EMOJI_ANY, '').replace(/ {2,}/g, ' ').replace(/^\s+/, '');
+  return out.trim() ? out : s; // ข้อความที่มีแต่อีโมจิ (ปุ่มไอคอนเดี่ยว) คงไว้
+}
 function t(key, vars = {}) {
   let s = (I18N[S.lang] || I18N.th)[key] ?? I18N.th[key] ?? key;
+  s = deEmoji(s);
   for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }
@@ -78,7 +91,7 @@ const locale = () => (S.lang === 'en' ? 'en-GB' : 'th-TH');
 const fmtTime = ts => new Date(ts).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
 const connOf = v => String(v || '').split(':')[0];
 const projName = id => (id === 'general' ? t('general') : S.st?.projects.find(p => p.id === id)?.name || t('general'));
-const chatTitle = title => (!title || title === 'แชทใหม่' || title === 'New chat' ? t('newChatTitle') : title);
+const chatTitle = title => (!title || title === 'แชทใหม่' || title === 'New chat' ? t('newChatTitle') : deEmoji(title));
 function modelInfo(value) {
   for (const g of S.st?.catalog || []) for (const m of g.models) if (m.value === value) return m;
   return null;
@@ -115,8 +128,8 @@ function extractMath(src) {
   const parts = src.split(/(```[\s\S]*?(?:```|$))/); // ส่วนคี่ = กล่องโค้ด (ไม่แตะ)
   for (let i = 0; i < parts.length; i += 2) {
     parts[i] = parts[i]
-      .replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => { const p = put(tex, true); return p ? `\n${p}\n` : m; })
-      .replace(/\\\[([\s\S]+?)\\\]/g, (m, tex) => { const p = put(tex, true); return p ? `\n${p}\n` : m; })
+      .replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => { const p = put(tex, true); return p ? `\n\n${p}\n\n` : m; })
+      .replace(/\\\[([\s\S]+?)\\\]/g, (m, tex) => { const p = put(tex, true); return p ? `\n\n${p}\n\n` : m; })
       .replace(/\\\((.+?)\\\)/g, (m, tex) => put(tex, false) || m)
       .replace(/(^|[^\\$\w])\$(?!\s)([^$\n]+?)(?<!\s)\$(?![\d$])/g, (m, pre, tex) => { const p = put(tex, false); return p ? pre + p : m; });
   }
@@ -145,10 +158,16 @@ function mdCore(src) {
       i++;
       const fname = (lastText.match(/([\w-]+(?:\/[\w-]+)*\.[a-z0-9]{1,6})\b/i) || [])[1] || '';
       const id = registerCode(code.join('\n'), lang, fname);
-      html += `<div class="codeblock"><div class="bar"><span>${esc(fname || lang || 'code')}</span><button data-copy="${id}">${t('copy')}</button><button data-save="${id}">💾 Artifact</button></div><pre><code>${esc(code.join('\n'))}</code></pre></div>`;
+      html += `<div class="codeblock"><div class="bar"><span>${esc(fname || lang || 'code')}</span><button data-copy="${id}">${t('copy')}</button><button data-dl-code="${id}">ดาวน์โหลด</button><button data-save="${id}">Artifact</button></div><pre><code>${esc(code.join('\n'))}</code></pre></div>`;
       continue;
     }
     if (!l.trim()) { flush(); i++; continue; }
+    if (/^\s*@@MATH\d+@@\s*$/.test(l)) {
+      flush();
+      html += l.trim();
+      i++;
+      continue;
+    }
     lastText = l;
     let m;
     if ((m = l.match(/^(#{1,4})\s+(.*)$/))) { flush(); html += `<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`; i++; continue; }
@@ -193,12 +212,61 @@ async function loadState() {
   $('#pendingBadge').textContent = pending;
   $('#pendingBadge').classList.toggle('hidden', !pending);
 }
+const HEALTH_BAD = new Set(['offline', 'auth', 'full', 'busy', 'error', 'critical']);
+const gb = n => (n / 1024 ** 3).toFixed(1);
+function healthLine(h) {
+  if (!h) return '';
+  const q = h.quota && h.quota.limit ? ` · ${gb(h.quota.usage)}/${gb(h.quota.limit)} GB (${h.quota.pct}%)` : '';
+  const out = h.outbox ? ` · รอส่งขึ้น Drive ${h.outbox} ไฟล์` : '';
+  return `${q}${out}`;
+}
 function renderStorageInfo() {
   const s = S.st.storage;
+  const h = s.health || {};
+  const bad = HEALTH_BAD.has(h.state);
   $('#storageInfo').innerHTML = s.kind === 'drive'
-    ? `${t('storage.drive')}${s.pendingWrites ? ' · ' + t('storage.pending', { n: s.pendingWrites }) : ''}${s.lastError ? ` · <span class="bad">${t('storage.fail')}</span>` : ''}`
+    ? `${t('storage.drive')}${s.pendingWrites ? ' · ' + t('storage.pending', { n: s.pendingWrites }) : ''}${esc(healthLine(h))}${bad ? ` · <span class="bad">${esc(h.notice || h.message || t('storage.fail'))}</span>` : ''}`
     : `${t('storage.local')}${s.lastError ? ` · <span class="bad">${esc(s.lastError)}</span>` : ''}`;
+  renderDriveBanner(h, s.kind);
 }
+// แถบเตือนบนหน้าจอ + แจ้งเตือนของ Windows (ครั้งเดียวต่อการเปลี่ยนสถานะ)
+function renderDriveBanner(h, kind) {
+  let el = document.getElementById('driveBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'driveBanner';
+    el.className = 'drive-banner hidden';
+    document.body.prepend(el);
+  }
+  const show = kind === 'drive' && (HEALTH_BAD.has(h.state) || h.state === 'warn');
+  el.classList.toggle('hidden', !show);
+  el.classList.toggle('warn', h.state === 'warn' || h.state === 'critical');
+  if (show) {
+    el.innerHTML = `<span>${esc(h.notice || h.message || '')}${esc(healthLine(h))}</span><button type="button" id="driveCheckNow">ตรวจตอนนี้</button>`;
+    el.querySelector('#driveCheckNow').onclick = () => checkDriveNow();
+  }
+  if (h.noticeId && h.notice && h.noticeId !== S.driveNoticeId) {
+    const first = S.driveNoticeId === undefined && h.state === 'ok';
+    S.driveNoticeId = h.noticeId;
+    if (!first) {
+      toast(h.notice, HEALTH_BAD.has(h.state));
+      if (window.velo?.app?.attention) velo.app.attention('VeloAgent — Google Drive', h.notice);
+    }
+  }
+}
+async function checkDriveNow() {
+  try {
+    const h = await api('/api/drive/check', { method: 'POST' });
+    S.st.storage.health = h;
+    renderStorageInfo();
+    if (!HEALTH_BAD.has(h.state)) toast(h.state === 'warn' ? h.message : 'Google Drive ใช้งานได้ปกติ');
+  } catch (e) { toast(e.message, true); }
+}
+// ตรวจสถานะจากเซิร์ฟเวอร์ทุก 60 วิ (เซิร์ฟเวอร์เป็นคนตรวจ Drive จริง)
+setInterval(async () => {
+  if (!S.st || S.st.storage?.kind !== 'drive') return;
+  try { S.st.storage.health = await api('/api/drive/health'); renderStorageInfo(); } catch { /* ignore */ }
+}, 60_000);
 function renderSidebar() {
   const box = $('#projectList');
   box.innerHTML = '';
@@ -207,7 +275,7 @@ function renderSidebar() {
     const open = S.expanded.has(p.id);
     const el = document.createElement('div');
     el.className = 'project' + (p.id === S.project ? ' active' : '');
-    el.innerHTML = `<div class="project-name" title="${esc(t('renameHint'))}">${open ? '▾' : '▸'} 📁 ${esc(projName(p.id))}<span class="count">${chats.length}</span></div>`;
+    el.innerHTML = `<div class="project-name" title="${esc(t('renameHint'))}">${svgIcon(open ? 'chevronDown' : 'chevronRight', 'icon chev')}${svgIcon('folder')}<span class="pname">${esc(projName(p.id))}</span><span class="count">${chats.length}</span></div>`;
     el.firstChild.onclick = () => {
       S.project = p.id;
       if (open) S.expanded.delete(p.id); else S.expanded.add(p.id);
@@ -267,6 +335,58 @@ function updateHint() {
   else if (last && last.conn !== connOf(S.model)) h.textContent = t('hint.switch', { label: labelOfModel(S.model) });
   else if (last && last.model !== S.model.split(':').slice(1).join(':')) h.textContent = t('hint.model');
   else h.textContent = '';
+  updateTokenMeter();
+}
+
+// ---------------- แถบแสดงเปอร์เซ็นต์โทเคน (Token Context Meter) ----------------
+function updateTokenMeter() {
+  const meter = $('#tokenMeter');
+  if (!meter) return;
+
+  const msgs = S.chat?.messages || [];
+  if (!msgs.length) {
+    meter.classList.add('hidden');
+    return;
+  }
+  meter.classList.remove('hidden');
+
+  const conn = connOf(S.model);
+  let limit = 200_000;
+  if (conn === 'gemini-api') limit = 1_000_000;
+  else if (conn === 'claude-cli') limit = 200_000;
+  else if (conn === 'ollama') limit = 8_192;
+  else if (conn === 'agy') limit = 200_000;
+
+  const lastAss = msgs.filter(m => m.role === 'assistant').at(-1);
+  let used = 0;
+  if (lastAss?.usage?.in) {
+    used = lastAss.usage.in + (lastAss.usage.out || 0);
+  } else {
+    const totalChars = msgs.reduce((n, m) => n + (m.text || '').length, 0);
+    used = Math.round(totalChars / 3.2);
+  }
+
+  const pct = Math.min(100, Math.max(0, Math.round((used / limit) * 100)));
+  const remainingPct = 100 - pct;
+  const remainingTokens = Math.max(0, limit - used);
+
+  const ringPath = $('#tokenRingPath');
+  if (ringPath) {
+    ringPath.setAttribute('stroke-dasharray', `${pct}, 100`);
+  }
+
+  meter.classList.remove('level-med', 'level-high');
+  if (pct >= 80) meter.classList.add('level-high');
+  else if (pct >= 50) meter.classList.add('level-med');
+
+  $('#tokenPctText').textContent = `${pct}%`;
+  $('#tokenDetailText').textContent = `เหลือ ${remainingPct}%`;
+
+  const usedFmt = fmtN(used);
+  const limitFmt = fmtN(limit);
+  const remainFmt = fmtN(remainingTokens);
+  const modelName = labelOfModel(S.model);
+  meter.title = `โทเคนบริบท (${modelName}):\n- ใช้ไปแล้ว: ${usedFmt} / ${limitFmt} tokens (${pct}%)\n- เหลืออีก: ${remainFmt} tokens (${remainingPct}%)`;
 }
 
 // ---------------- chat ----------------
@@ -274,6 +394,8 @@ async function openChat(id) {
   S.chat = await api(`/api/chats/${id}`);
   S.project = S.chat.projectId;
   S.expanded.add(S.project);
+  S.attachments = [];
+  renderAttachList();
   showView('chat');
   renderChat();
   renderSidebar();
@@ -282,22 +404,592 @@ async function newChat() {
   const c = await api('/api/chats', { method: 'POST', body: { projectId: S.project } });
   S.chat = c;
   S.expanded.add(c.projectId);
+  S.attachments = [];
+  renderAttachList();
   await loadState();
   showView('chat');
   renderChat();
   $('#input').focus();
 }
+// ---------------- attachments (ภาพ / ไฟล์) ----------------
+function processImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1600;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+          else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.85);
+        resolve({ data: dataUrl.split(',')[1], preview: dataUrl });
+      };
+      img.onerror = () => {
+        const dataUrl = e.target.result;
+        resolve({ data: dataUrl.split(',')[1], preview: dataUrl });
+      };
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// ---------------- อ่านเนื้อหาและตารางจากไฟล์ Word (.docx) ----------------
+async function readDocxText(file) {
+  const buf = await file.arrayBuffer();
+  const view = new DataView(buf);
+  let pos = 0;
+  let xmlStr = null;
+
+  while (pos + 30 <= buf.byteLength) {
+    const sig = view.getUint32(pos, true);
+    if (sig !== 0x04034b50) break;
+    const compMethod = view.getUint16(pos + 8, true);
+    const compSize = view.getUint32(pos + 18, true);
+    const fnLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const fnBytes = new Uint8Array(buf, pos + 30, fnLen);
+    const filename = new TextDecoder('utf-8').decode(fnBytes);
+    const dataOffset = pos + 30 + fnLen + extraLen;
+
+    if (filename === 'word/document.xml') {
+      const compData = new Uint8Array(buf, dataOffset, compSize);
+      if (compMethod === 8) {
+        try {
+          const ds = new DecompressionStream('deflate-raw');
+          const writer = ds.writable.getWriter();
+          writer.write(compData);
+          writer.close();
+          const uncompBuf = await new Response(ds.readable).arrayBuffer();
+          xmlStr = new TextDecoder('utf-8').decode(uncompBuf);
+        } catch (e) {
+          console.error('docx deflate error', e);
+        }
+      } else if (compMethod === 0) {
+        xmlStr = new TextDecoder('utf-8').decode(compData);
+      }
+      break;
+    }
+    pos = dataOffset + compSize;
+  }
+
+  if (!xmlStr) throw new Error('ไม่พบเนื้อหาในไฟล์ docx');
+
+  const parser = new DOMParser();
+  const xml = parser.parseFromString(xmlStr, 'application/xml');
+  const body = xml.querySelector('body') || xml.documentElement;
+  const lines = [];
+
+  for (const child of body.childNodes) {
+    if (child.nodeName === 'w:p') {
+      const pStyle = child.querySelector('pStyle')?.getAttribute('w:val') || '';
+      let prefix = '';
+      if (/heading\s*1/i.test(pStyle) || pStyle === '1') prefix = '# ';
+      else if (/heading\s*2/i.test(pStyle) || pStyle === '2') prefix = '## ';
+      else if (/heading\s*3/i.test(pStyle) || pStyle === '3') prefix = '### ';
+
+      let pText = '';
+      for (const t of child.querySelectorAll('t')) {
+        pText += t.textContent;
+      }
+      if (pText.trim()) lines.push(prefix + pText.trim());
+    } else if (child.nodeName === 'w:tbl') {
+      const rows = child.querySelectorAll('tr');
+      let isFirst = true;
+      for (const tr of rows) {
+        const cells = tr.querySelectorAll('tc');
+        const rowText = Array.from(cells).map(tc => {
+          return Array.from(tc.querySelectorAll('t')).map(t => t.textContent).join(' ').trim();
+        });
+        if (rowText.length) {
+          lines.push('| ' + rowText.join(' | ') + ' |');
+          if (isFirst) {
+            lines.push('| ' + rowText.map(() => '---').join(' | ') + ' |');
+            isFirst = false;
+          }
+        }
+      }
+      lines.push('');
+    }
+  }
+
+  return lines.join('\n\n');
+}
+
+// ---------------- เครื่องมือสร้างไฟล์ Word (.docx) ที่นำไปแก้ไขได้ ----------------
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) crc = CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildSimpleZip(files) {
+  const localHeaders = [];
+  const cdHeaders = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const fnBytes = new TextEncoder().encode(f.name);
+    const crc = crc32(f.data);
+    const size = f.data.length;
+
+    const lh = new Uint8Array(30 + fnBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 10, true);
+    lv.setUint16(6, 0, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, fnBytes.length, true);
+    lv.setUint16(28, 0, true);
+    lh.set(fnBytes, 30);
+    localHeaders.push(lh, f.data);
+
+    const cd = new Uint8Array(46 + fnBytes.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 10, true);
+    cv.setUint16(8, 0, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, fnBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    cd.set(fnBytes, 46);
+    cdHeaders.push(cd);
+
+    offset += lh.length + size;
+  }
+
+  const cdOffset = offset;
+  let cdSize = 0;
+  for (const c of cdHeaders) cdSize += c.length;
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, cdOffset, true);
+  ev.setUint16(20, 0, true);
+
+  const totalLength = cdOffset + cdSize + 22;
+  const out = new Uint8Array(totalLength);
+  let cur = 0;
+  for (const part of [...localHeaders, ...cdHeaders, eocd]) {
+    out.set(part, cur);
+    cur += part.length;
+  }
+  return out;
+}
+
+function escXml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+function markdownToDocxXml(src) {
+  const lines = String(src || '').replace(/\r/g, '').split('\n');
+  let body = '';
+  let inTable = false;
+  let tableRows = [];
+
+  const flushTable = () => {
+    if (!tableRows.length) return;
+    let tbl = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>' +
+      '<w:top w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>' +
+      '<w:left w:val="none"/><w:bottom w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>' +
+      '<w:right w:val="none"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>' +
+      '<w:insideV w:val="none"/></w:tblBorders></w:tblPr>';
+    for (let r = 0; r < tableRows.length; r++) {
+      const isHeader = r === 0;
+      tbl += '<w:tr>';
+      for (const cell of tableRows[r]) {
+        tbl += `<w:tc><w:tcPr><w:tcMar><w:top w:w="120" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:right w:w="160" w:type="dxa"/></w:tcMar>${isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>' : ''}</w:tcPr><w:p><w:pPr><w:spacing w:after="0" w:line="280" w:lineRule="auto"/></w:pPr><w:r><w:rPr>${isHeader ? '<w:b/><w:bCs/>' : ''}<w:rFonts w:ascii="TH Sarabun New" w:hAnsi="TH Sarabun New" w:cs="TH Sarabun New"/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr><w:t xml:space="preserve">${escXml(cell)}</w:t></w:r></w:p></w:tc>`;
+      }
+      tbl += '</w:tr>';
+    }
+    tbl += '</w:tbl>';
+    body += tbl;
+    tableRows = [];
+    inTable = false;
+  };
+
+  const renderInlineToRuns = (text) => {
+    const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+    let runs = '';
+    for (const tok of tokens) {
+      if (!tok) continue;
+      if (tok.startsWith('**') && tok.endsWith('**')) {
+        runs += `<w:r><w:rPr><w:b/><w:bCs/><w:rFonts w:ascii="TH Sarabun New" w:hAnsi="TH Sarabun New" w:cs="TH Sarabun New"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t xml:space="preserve">${escXml(tok.slice(2, -2))}</w:t></w:r>`;
+      } else if (tok.startsWith('*') && tok.endsWith('*')) {
+        runs += `<w:r><w:rPr><w:i/><w:iCs/><w:rFonts w:ascii="TH Sarabun New" w:hAnsi="TH Sarabun New" w:cs="TH Sarabun New"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t xml:space="preserve">${escXml(tok.slice(1, -1))}</w:t></w:r>`;
+      } else {
+        runs += `<w:r><w:rPr><w:rFonts w:ascii="TH Sarabun New" w:hAnsi="TH Sarabun New" w:cs="TH Sarabun New"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t xml:space="preserve">${escXml(tok)}</w:t></w:r>`;
+      }
+    }
+    return runs;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l) {
+      if (inTable) flushTable();
+      continue;
+    }
+
+    if (l.startsWith('|') && l.endsWith('|')) {
+      inTable = true;
+      if (/^\|[\s:|-]+\|$/.test(l)) continue;
+      const cols = l.slice(1, -1).split('|').map(c => c.trim());
+      tableRows.push(cols);
+      continue;
+    } else if (inTable) {
+      flushTable();
+    }
+
+    const h1 = l.match(/^#\s+(.+)$/);
+    const h2 = l.match(/^##\s+(.+)$/);
+    const h3 = l.match(/^###\s+(.+)$/);
+
+    if (h1) {
+      body += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="360" w:after="160"/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="1E3A8A"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr><w:t>${escXml(h1[1])}</w:t></w:r></w:p>`;
+    } else if (h2) {
+      body += `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:spacing w:before="260" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="1E40AF"/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr><w:t>${escXml(h2[1])}</w:t></w:r></w:p>`;
+    } else if (h3) {
+      body += `<w:p><w:pPr><w:pStyle w:val="Heading3"/><w:spacing w:before="180" w:after="80"/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="374151"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t>${escXml(h3[1])}</w:t></w:r></w:p>`;
+    } else if (l.match(/^[-*•]\s+(.+)$/)) {
+      const item = l.replace(/^[-*•]\s+/, '');
+      body += `<w:p><w:pPr><w:ind w:left="480"/><w:spacing w:after="100" w:line="320" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t xml:space="preserve">• </w:t></w:r>${renderInlineToRuns(item)}</w:p>`;
+    } else if (l.match(/^\d+[.)]\s+(.+)$/)) {
+      const numMatch = l.match(/^(\d+[.)])\s+(.+)$/);
+      body += `<w:p><w:pPr><w:ind w:left="480"/><w:spacing w:after="100" w:line="320" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t xml:space="preserve">${escXml(numMatch[1])} </w:t></w:r>${renderInlineToRuns(numMatch[2])}</w:p>`;
+    } else {
+      body += `<w:p><w:pPr><w:spacing w:after="160" w:line="360" w:lineRule="auto"/></w:pPr>${renderInlineToRuns(l)}</w:p>`;
+    }
+  }
+
+  if (inTable) flushTable();
+  return body;
+}
+
+function generateDocxBuffer(src, title = 'เอกสาร') {
+  const enc = new TextEncoder();
+  const bodyXml = markdownToDocxXml(src);
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`;
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:ascii="TH Sarabun New" w:hAnsi="TH Sarabun New" w:eastAsia="TH Sarabun New" w:cs="TH Sarabun New"/>
+        <w:sz w:val="32"/>
+        <w:szCs w:val="32"/>
+        <w:lang w:val="th-TH"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr><w:spacing w:line="360" w:lineRule="auto" w:after="160"/></w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:styleId="Normal" w:default="1"><w:name w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="360" w:after="160"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="1E3A8A"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="1E40AF"/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="180" w:after="80"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="374151"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
+</w:styles>`;
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    ${bodyXml}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+  const files = [
+    { name: '[Content_Types].xml', data: enc.encode(contentTypesXml) },
+    { name: '_rels/.rels', data: enc.encode(relsXml) },
+    { name: 'word/_rels/document.xml.rels', data: enc.encode(docRelsXml) },
+    { name: 'word/styles.xml', data: enc.encode(stylesXml) },
+    { name: 'word/document.xml', data: enc.encode(documentXml) },
+  ];
+
+  return buildSimpleZip(files);
+}
+
+async function exportDocx(text, title) {
+  try {
+    const safeTitle = (title || 'velo-document').replace(/[^\w\s\u0E00-\u0E7F.-]/g, '_').trim();
+    const docxBuf = generateDocxBuffer(text, safeTitle);
+
+    if (window.velo?.docx?.save) {
+      const res = await window.velo.docx.save({ buffer: docxBuf, title: safeTitle });
+      if (res?.ok) {
+        toast(`บันทึกไฟล์ Word (.docx) เรียบร้อยแล้ว`);
+      } else if (!res?.canceled && res?.error) {
+        toast(res.error, true);
+      }
+      return;
+    }
+
+    const blob = new Blob([docxBuf], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeTitle}.docx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('ดาวน์โหลดไฟล์ Word (.docx) เรียบร้อย');
+  } catch (err) {
+    toast('ไม่สามารถสร้างไฟล์ Word ได้: ' + err.message, true);
+  }
+}
+
+async function parseFileAttachment(file) {
+  const isDocx = file.name.toLowerCase().endsWith('.docx') || file.type.includes('wordprocessingml');
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (file.type && file.type.startsWith('image/')) {
+    try {
+      const { data, preview } = await processImage(file);
+      return {
+        name: file.name,
+        type: file.type || 'image/jpeg',
+        size: file.size,
+        data,
+        preview,
+        isImage: true,
+      };
+    } catch {
+      toast(t('attachUnreadable', { name: file.name }), true);
+      return null;
+    }
+  } else if (isDocx) {
+    try {
+      const docxText = await readDocxText(file);
+      const data = await readFileAsBase64(file);
+      return {
+        name: file.name,
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        size: file.size,
+        text: docxText,
+        data,
+        isWord: true,
+      };
+    } catch (e) {
+      toast('ไม่สามารถอ่านไฟล์ Word ได้: ' + (e.message || ''), true);
+      return null;
+    }
+  } else if (isPdf) {
+    try {
+      if (file.size > 25 * 1024 * 1024) {
+        toast(t('attachTooLarge') || 'ไฟล์ PDF มีขนาดเกิน 25MB', true);
+        return null;
+      }
+      const data = await readFileAsBase64(file);
+      return {
+        name: file.name,
+        type: 'application/pdf',
+        size: file.size,
+        data,
+        isPdf: true,
+      };
+    } catch {
+      toast(t('attachUnreadable', { name: file.name }), true);
+      return null;
+    }
+  } else {
+    try {
+      const text = await file.text();
+      const ext = file.name.split('.').pop().toLowerCase();
+      return {
+        name: file.name,
+        type: file.type || 'text/plain',
+        size: file.size,
+        text: text.slice(0, 60000),
+        ext,
+        isText: true,
+      };
+    } catch {
+      toast(t('attachUnreadable', { name: file.name }), true);
+      return null;
+    }
+  }
+}
+
+async function handleFiles(fileList) {
+  for (const file of fileList) {
+    const item = await parseFileAttachment(file);
+    if (item) S.attachments.push(item);
+  }
+  renderAttachList();
+}
+
+function renderAttachItems(attachments) {
+  if (!attachments || !attachments.length) return '';
+  return attachments.map((a, i) => {
+    if (a.isImage) {
+      return `<div class="att-item" title="${esc(a.name)}">
+        <img class="att-thumb" src="${a.preview}">
+        <span class="att-name">${esc(a.name)}</span>
+        <button class="att-del" data-att-del="${i}" title="${t('delete')}">✕</button>
+      </div>`;
+    }
+    if (a.isWord) {
+      return `<div class="att-item" title="${esc(a.name)}">
+        <span class="att-icon att-kind">DOCX</span>
+        <span class="att-name">${esc(a.name)}</span>
+        <span class="att-size">${fmtN(a.size)}B</span>
+        <button class="att-del" data-att-del="${i}" title="${t('delete')}">✕</button>
+      </div>`;
+    }
+    if (a.isPdf) {
+      return `<div class="att-item" title="${esc(a.name)}">
+        <span class="att-icon att-kind">PDF</span>
+        <span class="att-name">${esc(a.name)}</span>
+        <span class="att-size">${fmtN(a.size)}B</span>
+        <button class="att-del" data-att-del="${i}" title="${t('delete')}">✕</button>
+      </div>`;
+    }
+    return `<div class="att-item" title="${esc(a.name)}">
+      <span class="att-icon att-kind">FILE</span>
+      <span class="att-name">${esc(a.name)}</span>
+      <span class="att-size">${fmtN(a.size)}B</span>
+      <button class="att-del" data-att-del="${i}" title="${t('delete')}">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function renderAttachList() {
+  const box = $('#attachList');
+  if (!box) return;
+  if (!S.attachments || !S.attachments.length) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = renderAttachItems(S.attachments);
+}
+
+function showImageModal(src, title) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-wrap img-modal';
+  wrap.innerHTML = `<div class="img-modal-box"><img src="${src}" alt="${esc(title)}"><button class="img-modal-close">✕</button></div>`;
+  wrap.onclick = () => wrap.remove();
+  document.body.appendChild(wrap);
+}
+
 function whoHtml(label, modelId) {
   return `<span class="dot"></span><b>${esc(label || 'AI')}</b>${modelId ? `<code class="mid" title="model id">${esc(modelId)}</code>` : ''}`;
 }
-function msgEl(m) {
+function msgEl(m, idx) {
   const el = document.createElement('div');
   el.className = `msg ${m.role} c-${m.conn || ''}`;
-  if (m.role === 'user') {
-    el.innerHTML = `<div class="who">${t('you')} · ${fmtTime(m.ts)}</div><div class="bubble">${esc(m.text)}</div>`;
+  el.dataset.msgIdx = idx != null ? String(idx) : '';
+  const isUser = m.role === 'user';
+  let attHtml = '';
+  if (m.attachments?.length) {
+    attHtml = `<div class="msg-attachments">` + m.attachments.map(a => {
+      if (a.isImage || a.type?.startsWith('image/')) {
+        const src = a.preview || (a.data ? `data:${a.type || 'image/jpeg'};base64,${a.data}` : '');
+        return `<img class="msg-att-img" src="${src}" alt="${esc(a.name)}" title="${esc(a.name)}">`;
+      }
+      if (a.isWord || a.type?.includes('word')) {
+        return `<div class="msg-att-file"><span class="att-icon att-kind">DOCX</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+      }
+      if (a.isPdf || a.type === 'application/pdf') {
+        return `<div class="msg-att-file"><span class="att-icon att-kind">PDF</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+      }
+      return `<div class="msg-att-file"><span class="att-icon att-kind">FILE</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+    }).join('') + `</div>`;
+  }
+  const contentHtml = m.text ? md(m.text) : '';
+  const toolsHtml = m.text ? `
+    <div class="msg-tools">
+      <button class="msg-tool-btn" data-export-pdf="${idx != null ? idx : ''}">บันทึกเป็น PDF</button>
+      <button class="msg-tool-btn" data-export-docx="${idx != null ? idx : ''}">ดาวน์โหลด Word (.docx)</button>
+      <button class="msg-tool-btn" data-export-md="${idx != null ? idx : ''}">ดาวน์โหลด .md</button>
+      <button class="msg-tool-btn" data-copy-msg="${idx != null ? idx : ''}">${t('copy')}</button>
+    </div>` : '';
+
+  if (isUser) {
+    el.innerHTML = `<div class="who">${t('you')} · ${fmtTime(m.ts)}</div>
+      <div class="bubble">${attHtml}${contentHtml}</div>
+      ${toolsHtml}`;
   } else {
     const u = m.usage || {};
-    el.innerHTML = `<div class="who">${whoHtml(m.label, m.modelId || m.model)}</div><div class="bubble">${md(m.text)}</div>
+    el.innerHTML = `<div class="who">${whoHtml(m.label, m.modelId || m.model)}</div>
+      <div class="bubble">${contentHtml}</div>
+      ${toolsHtml}
       <div class="meta">${m.usage ? `${t('meta.in')} ${fmtN(u.in)}${u.cached ? ` (${t('meta.cached')} ${fmtN(u.cached)})` : ''} · ${t('meta.out')} ${fmtN(u.out)} tokens · ` : ''}${fmtTime(m.ts)}</div>`;
   }
   return el;
@@ -318,19 +1010,21 @@ function renderChat() {
   $('#learnBtn').disabled = !S.chat || S.chat.messages.length < 2;
   $('#deleteChatBtn').classList.toggle('hidden', !S.chat);
   if (!S.chat || !S.chat.messages.length) {
-    box.innerHTML = `<div class="welcome"><img src="/icon.png" alt=""><h1>VeloAgent</h1>
+    const tip = (ic, key) => `<div class="tip">${svgIcon(ic)}<span>${t(key)}</span></div>`;
+    box.innerHTML = `<div class="welcome"><div class="welcome-head"><img src="/icon.png" alt=""><h1>VeloAgent</h1></div>
       <div class="muted">${t('welcome.sub')}</div>
-      <div class="tips"><div>${t('welcome.t1')}</div><div>${t('welcome.t2')}</div><div>${t('welcome.t3')}</div><div>${t('welcome.t4')}</div></div></div>`;
+      <div class="tips">${tip('models', 'welcome.t1')}${tip('shield', 'welcome.t2')}${tip('artifacts', 'welcome.t3')}${tip('learn', 'welcome.t4')}</div></div>`;
     updateHint();
     return;
   }
-  for (const m of S.chat.messages) {
+  for (let i = 0; i < S.chat.messages.length; i++) {
+    const m = S.chat.messages[i];
     if (m.role === 'assistant') {
       if (m.failoverFrom) box.appendChild(dividerEl(t('failoverDiv', { from: labelOfModel(m.failoverFrom), to: m.label }), true));
       const txt = modeText(m.ctx?.mode, m.label, m.ctx?.tokens);
       if (txt) box.appendChild(dividerEl(txt));
     }
-    box.appendChild(msgEl(m));
+    box.appendChild(msgEl(m, i));
   }
   box.scrollTop = box.scrollHeight;
   updateHint();
@@ -339,23 +1033,34 @@ function renderChat() {
 async function send() {
   const input = $('#input');
   const text = input.value.trim();
-  if (!text || S.busy) return;
+  const atts = [...S.attachments];
+  if ((!text && !atts.length) || S.busy) return;
   if (!S.chat) await newChat();
   const chatId = S.chat.id;
   S.busy = true;
   setBusy(true);
   input.value = '';
+  S.attachments = [];
+  renderAttachList();
   autoGrow();
 
+  const userMsg = { role: 'user', text, attachments: atts, ts: Date.now() };
   const box = $('#messages');
   if (!S.chat.messages.length) box.innerHTML = '';
-  S.chat.messages.push({ role: 'user', text, ts: Date.now() });
-  box.appendChild(msgEl({ role: 'user', text, ts: Date.now() }));
+  const userIdx = S.chat.messages.length;
+  S.chat.messages.push(userMsg);
+  box.appendChild(msgEl(userMsg, userIdx));
   let live = null, liveText = '', raf = 0;
   const startLive = (label, conn, modelId) => {
     live = document.createElement('div');
     live.className = `msg assistant c-${conn}`;
-    live.innerHTML = `<div class="who">${whoHtml(label, modelId)}</div><div class="bubble cursor"></div>`;
+    live.innerHTML = `<div class="who">${whoHtml(label, modelId)}</div><div class="bubble cursor"></div>
+      <div class="msg-tools">
+        <button class="msg-tool-btn" data-export-live="pdf">บันทึกเป็น PDF</button>
+        <button class="msg-tool-btn" data-export-live="docx">ดาวน์โหลด Word (.docx)</button>
+        <button class="msg-tool-btn" data-export-live="md">ดาวน์โหลด .md</button>
+        <button class="msg-tool-btn" data-export-live="copy">${t('copy')}</button>
+      </div>`;
     box.appendChild(live);
     liveText = '';
   };
@@ -371,7 +1076,7 @@ async function send() {
     const r = await fetch(`/api/chats/${chatId}/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, model: S.model }),
+      body: JSON.stringify({ text, model: S.model, attachments: atts }),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
     const reader = r.body.getReader();
@@ -410,6 +1115,7 @@ async function send() {
   if (failed) {
     toast(failed, true);
     if (!input.value) input.value = text;
+    if (atts.length) { S.attachments = atts; renderAttachList(); }
     autoGrow();
   }
   if (S.chat?.id === chatId) {
@@ -428,13 +1134,114 @@ function autoGrow() {
   el.style.height = Math.min(el.scrollHeight, 240) + 'px';
 }
 
-// ---------------- code block actions ----------------
+function downloadFile(content, filename, mimeType = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function exportPdfFromHtml(html, title) {
+  if (window.velo?.pdf?.save) {
+    try {
+      const res = await window.velo.pdf.save({ html, title });
+      if (res?.ok) {
+        toast(`บันทึกไฟล์ PDF เรียบร้อยแล้ว`);
+      } else if (!res?.canceled && res?.error) {
+        toast(res.error, true);
+      }
+      return;
+    } catch (e) {
+      console.error('pdf save error', e);
+    }
+  }
+
+  let iframe = document.getElementById('printFrame');
+  if (!iframe) {
+    iframe = document.createElement('iframe');
+    iframe.id = 'printFrame';
+    iframe.style.position = 'fixed';
+    iframe.style.top = '-9999px';
+    iframe.style.left = '-9999px';
+    iframe.style.width = '1000px';
+    iframe.style.height = '1000px';
+    document.body.appendChild(iframe);
+  }
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${esc(title)}</title>
+  <link rel="stylesheet" href="/vendor/katex.min.css">
+  <style>
+    @page { size: A4; margin: 18mm 15mm; }
+    body { font-family: 'Sarabun', 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 13.5pt; line-height: 1.7; color: #111; background: #fff; margin: 0; padding: 20px; }
+    h1, h2, h3, h4 { color: #0f172a; margin-top: 1.1em; margin-bottom: 0.4em; }
+    h1 { font-size: 19pt; border-bottom: 2px solid #3b82f6; padding-bottom: 6px; }
+    h2 { font-size: 15pt; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+    p { margin: 0.8em 0; }
+    .math-block { margin: 1em 0; text-align: center; overflow: visible; }
+    .katex-display { margin: 0.8em 0 !important; }
+    .katex { font-size: 1.18em !important; color: #000; }
+    table { width: 100%; border-collapse: collapse; margin: 1.2em 0; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 11px; text-align: left; }
+    th { background: #f8fafc; font-weight: 600; }
+    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; font-size: 11pt; overflow-x: auto; }
+    code { font-family: 'Consolas', 'Courier New', monospace; background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-size: 11pt; }
+    ol, ul { padding-left: 24px; margin: 0.8em 0; }
+    li { margin-bottom: 0.35em; }
+    .doc-head { border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: baseline; }
+    .doc-title { font-size: 17pt; font-weight: bold; color: #1e293b; }
+    .doc-date { font-size: 10pt; color: #64748b; }
+    .codeblock { margin: 12px 0; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+    .codeblock .bar { background: #f1f5f9; padding: 4px 10px; font-size: 10pt; color: #64748b; border-bottom: 1px solid #e2e8f0; }
+    .codeblock .bar button { display: none; }
+  </style>
+</head>
+<body>
+  <div class="doc-head">
+    <div class="doc-title">${esc(title)}</div>
+    <div class="doc-date">${new Date().toLocaleString('th-TH')} · VeloAgent</div>
+  </div>
+  <div class="doc-body">${html}</div>
+</body>
+</html>`);
+  doc.close();
+
+  setTimeout(() => {
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+  }, 400);
+}
+
+// ---------------- code block & message actions ----------------
 $('#messages').addEventListener('click', async e => {
   const copy = e.target.closest('[data-copy]');
   const save = e.target.closest('[data-save]');
+  const dlCode = e.target.closest('[data-dl-code]');
+  const expPdf = e.target.closest('[data-export-pdf]');
+  const expDocx = e.target.closest('[data-export-docx]');
+  const expMd = e.target.closest('[data-export-md]');
+  const copyMsg = e.target.closest('[data-copy-msg]');
+  const expLive = e.target.closest('[data-export-live]');
+
   if (copy) {
     await navigator.clipboard.writeText(S.codes.get(+copy.dataset.copy)?.code || '');
     toast(t('copied'));
+  } else if (dlCode) {
+    const c = S.codes.get(+dlCode.dataset.dlCode);
+    if (!c) return;
+    const ext = c.lang === 'markdown' ? 'md' : (c.lang || 'txt');
+    const name = c.fname || `${chatTitle(S.chat?.title) || 'velo-code'}.${ext}`;
+    downloadFile(c.code, name, 'text/plain;charset=utf-8');
+    toast('ดาวน์โหลดไฟล์ ' + name + ' แล้ว');
   } else if (save) {
     const c = S.codes.get(+save.dataset.save);
     if (!c) return;
@@ -443,6 +1250,44 @@ $('#messages').addEventListener('click', async e => {
     await api('/api/artifacts', { method: 'POST', body: { projectId: S.chat?.projectId || S.project, chatId: S.chat?.id, title, lang: c.lang, content: c.code } });
     save.textContent = t('art.savedBtn');
     toast(t('art.saved', { name: title }));
+  } else if (expPdf) {
+    const idx = expPdf.dataset.exportPdf !== '' ? +expPdf.dataset.exportPdf : -1;
+    const msg = idx >= 0 ? S.chat?.messages?.[idx] : null;
+    const text = msg?.text || expPdf.closest('.msg')?.querySelector('.bubble')?.innerText || '';
+    if (!text) return;
+    const title = chatTitle(S.chat?.title) || 'คำตอบจาก VeloAgent';
+    exportPdfFromHtml(md(text), title);
+  } else if (expDocx) {
+    const idx = expDocx.dataset.exportDocx !== '' ? +expDocx.dataset.exportDocx : -1;
+    const msg = idx >= 0 ? S.chat?.messages?.[idx] : null;
+    const text = msg?.text || expDocx.closest('.msg')?.querySelector('.bubble')?.innerText || '';
+    if (!text) return;
+    const title = chatTitle(S.chat?.title) || 'เอกสารจาก VeloAgent';
+    exportDocx(text, title);
+  } else if (expMd) {
+    const idx = expMd.dataset.exportMd !== '' ? +expMd.dataset.exportMd : -1;
+    const msg = idx >= 0 ? S.chat?.messages?.[idx] : null;
+    const text = msg?.text || expMd.closest('.msg')?.querySelector('.bubble')?.innerText || '';
+    if (!text) return;
+    const safeTitle = (chatTitle(S.chat?.title) || 'velo-answer').replace(/[^\w\s\u0E00-\u0E7F.-]/g, '_');
+    downloadFile(text, `${safeTitle}.md`, 'text/markdown;charset=utf-8');
+    toast('ดาวน์โหลดไฟล์ .md เรียบร้อย');
+  } else if (copyMsg) {
+    const idx = copyMsg.dataset.copyMsg !== '' ? +copyMsg.dataset.copyMsg : -1;
+    const msg = idx >= 0 ? S.chat?.messages?.[idx] : null;
+    const text = msg?.text || copyMsg.closest('.msg')?.querySelector('.bubble')?.innerText || '';
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    toast(t('copied'));
+  } else if (expLive) {
+    const act = expLive.dataset.exportLive;
+    const text = expLive.closest('.msg')?.querySelector('.bubble')?.innerText || '';
+    if (!text) return;
+    const title = chatTitle(S.chat?.title) || 'คำตอบจาก VeloAgent';
+    if (act === 'pdf') exportPdfFromHtml(md(text), title);
+    else if (act === 'docx') exportDocx(text, title);
+    else if (act === 'md') downloadFile(text, `${title}.md`, 'text/markdown;charset=utf-8');
+    else if (act === 'copy') { await navigator.clipboard.writeText(text); toast(t('copied')); }
   }
 });
 
@@ -498,15 +1343,15 @@ async function renderMemory() {
     const el = document.createElement('div');
     el.className = `mem ${m.status}`;
     el.innerHTML = `<div class="body">
-        <span class="pill ${m.status}">${m.status === 'pending' ? t('mem.pending') : t('mem.active')}</span><span class="pill">${t('type.' + m.type)}</span><span class="pill">${m.scope === 'global' ? t('mem.allProjects') : '📁 ' + esc(projName(m.projectId))}</span>
+        <span class="pill ${m.status}">${m.status === 'pending' ? t('mem.pending') : t('mem.active')}</span><span class="pill">${t('type.' + m.type)}</span><span class="pill">${m.scope === 'global' ? t('mem.allProjects') : esc(projName(m.projectId))}</span>
         <div>${esc(m.text)}</div>
         <div class="tags">${t('mem.keywords')}: ${esc((m.keywords || []).join(', ') || '—')} · ${t('mem.used', { n: m.uses || 0 })}</div>
       </div>
       <div class="acts">
         ${m.status === 'pending' ? `<button data-a="approve" class="primary">${t('mem.approve')}</button>` : ''}
-        <button data-a="edit" title="${esc(t('mem.edit'))}">✎</button>
-        <button data-a="scope" title="${esc(t('mem.toggleScope'))}">⇄</button>
-        <button data-a="del" class="ghost danger" title="${esc(t('delete'))}">🗑</button>
+        <button data-a="edit" class="icon-btn" title="${esc(t('mem.edit'))}">${svgIcon('pencil')}</button>
+        <button data-a="scope" class="icon-btn" title="${esc(t('mem.toggleScope'))}">${svgIcon('swap')}</button>
+        <button data-a="del" class="ghost danger" title="${esc(t('delete'))}">${t('delete')}</button>
       </div>`;
     el.querySelector('.acts').onclick = async e => {
       const a = e.target.closest('button')?.dataset.a;
@@ -542,7 +1387,7 @@ function renderSettings() {
   $('#cooldown').value = S.st.settings.cooldownMinutes;
   const st = S.st.storage;
   $('#stStorage').innerHTML = st.kind === 'drive'
-    ? `<b>${t('storage.drive')}</b><span class="ok">${t('storage.driveOk')}</span>`
+    ? `<b>${t('storage.drive')}</b>${HEALTH_BAD.has(st.health?.state) ? `<span class="bad">${esc(st.health.notice || st.health.message)}</span>` : `<span class="ok">${t('storage.driveOk')}</span>`}<small class="muted">${esc(healthLine(st.health))}${st.health?.outbox ? ` · คิว: ${esc(st.health.outboxDir)}` : ''}</small>`
     : `<b>${t('storage.local')}</b><small class="muted">${esc(st.localDir)}</small>`;
   $('#driveConnectBox').classList.toggle('hidden', st.kind === 'drive');
   $('#driveDisconnect').classList.toggle('hidden', st.kind !== 'drive');
@@ -618,8 +1463,22 @@ function showView(v) {
   if (typeof wsLayout === 'function') requestAnimationFrame(wsLayout); // ซ่อน/แสดงช่องเว็บตามหน้าที่เปิด
   if (v === 'memory') renderMemory();
   if (v === 'settings') renderSettings();
+  if (v === 'conductor' && typeof renderConductor === 'function') renderConductor();
 }
 for (const b of document.querySelectorAll('.nav')) b.onclick = () => showView(b.dataset.view);
+
+// แถบข้างพับได้ (จำค่าไว้ในเครื่อง) — ปุ่มในแถบข้าง / ปุ่มมุมซ้ายบนตอนพับ / Ctrl+\
+function setSidebar(collapsed) {
+  document.body.classList.toggle('sb-collapsed', collapsed);
+  try { localStorage.setItem('velo.sbCollapsed', collapsed ? '1' : '0'); } catch { /* ignore */ }
+  if (typeof wsLayout === 'function') requestAnimationFrame(wsLayout); // ช่องแอปที่ Dock ต้องขยับตามพื้นที่ใหม่
+}
+try { if (localStorage.getItem('velo.sbCollapsed') === '1') document.body.classList.add('sb-collapsed'); } catch { /* ignore */ }
+$('#sbToggle').onclick = () => setSidebar(true);
+$('#sbOpen').onclick = () => setSidebar(false);
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.code === 'Backslash' || e.key === '\\')) { e.preventDefault(); /* ใช้ตำแหน่งปุ่ม — แป้นภาษาไทยปุ่มนี้คือ ฃ */ setSidebar(!document.body.classList.contains('sb-collapsed')); }
+});
 
 $('#newChatBtn').onclick = () => newChat().catch(e => toast(e.message, true));
 $('#newProjectBtn').onclick = async () => {
@@ -641,6 +1500,109 @@ $('#modelSelect').onchange = e => {
   localStorage.setItem('velo.model', S.model);
   updateHint();
 };
+
+// แนบไฟล์ / ภาพ (ปุ่มคลิก, ลากวาง, Ctrl+V, แคปจอ)
+$('#attachBtn') && ($('#attachBtn').onclick = () => $('#fileAttachInput').click());
+$('#screenCapBtn') && ($('#screenCapBtn').onclick = captureScreen);
+$('#fileAttachInput') && ($('#fileAttachInput').onchange = e => {
+  if (e.target.files?.length) handleFiles(e.target.files);
+  e.target.value = '';
+});
+
+async function captureScreenTo(targetArray = S.attachments, onUpdate = renderAttachList) {
+  if (navigator.clipboard?.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find(t => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const att = await parseFileAttachment(new File([blob], `screenshot-${Date.now()}.png`, { type: imgType }));
+          if (att) {
+            targetArray.push(att);
+            onUpdate?.();
+            toast(t('capSuccess'));
+            return;
+          }
+        }
+      }
+    } catch { /* ignored */ }
+  }
+  if (navigator.mediaDevices?.getDisplayMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
+      const track = stream.getVideoTracks()[0];
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      await video.play();
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0);
+      track.stop();
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      const base64 = dataUrl.split(',')[1];
+      targetArray.push({
+        name: `screen-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.jpg`,
+        type: 'image/jpeg',
+        size: Math.round(base64.length * 0.75),
+        data: base64,
+        preview: dataUrl,
+        isImage: true,
+      });
+      onUpdate?.();
+      toast(t('capSuccess'));
+      return;
+    } catch (err) {
+      if (err.name === 'NotAllowedError') return;
+    }
+  }
+  toast('กดปุ่ม Win + Shift + S เพื่อแคปจอ แล้วกด Ctrl+V เพื่อวางภาพ');
+}
+
+async function captureScreen() {
+  return captureScreenTo(S.attachments, renderAttachList);
+}
+$('#attachList') && ($('#attachList').onclick = e => {
+  const btn = e.target.closest('[data-att-del]');
+  if (btn) {
+    const idx = +btn.dataset.attDel;
+    S.attachments.splice(idx, 1);
+    renderAttachList();
+  }
+});
+$('#messages').addEventListener('click', e => {
+  const img = e.target.closest('.msg-att-img');
+  if (img) showImageModal(img.src, img.alt || img.title || 'Image');
+});
+const dropZone = $('.composer-box');
+if (dropZone) {
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); });
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    if (e.dataTransfer.files?.length) handleFiles(e.dataTransfer.files);
+  });
+}
+window.addEventListener('paste', e => {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  const files = [];
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const f = item.getAsFile();
+      if (f) files.push(f);
+    }
+  }
+  if (!files.length) return;
+  if (S.view === 'chat') {
+    handleFiles(files);
+  } else if (S.view === 'assistant' && !AS.task && typeof handleAsFiles === 'function') {
+    handleAsFiles(files);
+  }
+});
 $('#chatTitle').ondblclick = async () => {
   if (!S.chat) return;
   const title = await ask(t('chatNamePrompt'), chatTitle(S.chat.title));

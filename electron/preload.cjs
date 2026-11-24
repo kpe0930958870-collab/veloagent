@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('velo', {
     onSurface: cb => ipcRenderer.on('dock:surface', (_e, id) => cb(id)),
   },
   clip: { read: () => ipcRenderer.invoke('clip:read') },
+  pdf: { save: opts => ipcRenderer.invoke('pdf:save', opts) },
+  docx: { save: opts => ipcRenderer.invoke('docx:save', opts) },
   apps: {
     startMenu: () => ipcRenderer.invoke('apps:startMenu'),
     icon: p => ipcRenderer.invoke('apps:icon', p),
