@@ -43,6 +43,19 @@ function ensureShortcuts() {
   const links = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'VeloAgent.lnk')];
   const desktop = path.join(app.getPath('desktop'), 'VeloAgent.lnk');
   if (fs.existsSync(desktop)) links.push(desktop); // มีอยู่แล้วเท่านั้น — ไม่สร้างไอคอนเพิ่มบนเดสก์ท็อปเอง
+  // shortcut อื่นใน Start Menu ที่แอบใช้ ID เดียวกัน (เช่น Electron.lnk ที่ชี้ไป electron.exe เปล่าๆ) ทำให้ Windows
+  // หยิบไอคอนอะตอมมาใช้ → ย้ายไปถังขยะ (กู้คืนได้)
+  const programs = path.dirname(links[0]);
+  try {
+    for (const name of fs.readdirSync(programs)) {
+      if (!name.toLowerCase().endsWith('.lnk') || name.toLowerCase() === 'veloagent.lnk') continue;
+      const full = path.join(programs, name);
+      try {
+        const l = shell.readShortcutLink(full);
+        if (l.appUserModelId === opts.appUserModelId) shell.trashItem(full).catch(() => {});
+      } catch { /* ไม่ใช่ shortcut ที่อ่านได้ */ }
+    }
+  } catch { /* ignore */ }
   for (const lnk of links) {
     try {
       const cur = fs.existsSync(lnk) ? shell.readShortcutLink(lnk) : null;
