@@ -27,6 +27,31 @@ for (const k of Object.keys(process.env)) {
 }
 app.setAppUserModelId('VeloAgent');
 
+// ไอคอนบนแถบงาน: Windows ใช้ไอคอนจาก shortcut ที่มี AppUserModelID เดียวกับแอป
+// ถ้าไม่มี (เช่น เปิดจากคำสั่ง/สคริปต์) จะขึ้นไอคอนอะตอมของ electron.exe → สร้าง/อัปเดต shortcut ให้ผูก ID นี้เสมอ
+function ensureShortcuts() {
+  if (process.platform !== 'win32') return;
+  const opts = {
+    target: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe'),
+    args: `"${path.join(ROOT, 'VeloAgent.vbs')}"`,
+    cwd: ROOT,
+    icon: path.join(ROOT, 'VeloAgent.ico'),
+    iconIndex: 0,
+    description: 'VeloAgent',
+    appUserModelId: 'VeloAgent',
+  };
+  const links = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'VeloAgent.lnk')];
+  const desktop = path.join(app.getPath('desktop'), 'VeloAgent.lnk');
+  if (fs.existsSync(desktop)) links.push(desktop); // มีอยู่แล้วเท่านั้น — ไม่สร้างไอคอนเพิ่มบนเดสก์ท็อปเอง
+  for (const lnk of links) {
+    try {
+      const cur = fs.existsSync(lnk) ? shell.readShortcutLink(lnk) : null;
+      if (cur && cur.appUserModelId === opts.appUserModelId && cur.icon === opts.icon && cur.target.toLowerCase() === opts.target.toLowerCase()) continue;
+      shell.writeShortcutLink(lnk, cur ? 'update' : 'create', opts);
+    } catch (e) { console.error('shortcut', lnk, e.message); }
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
@@ -80,6 +105,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
+  ensureShortcuts();
   const ses = session.fromPartition(PART);
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
 
