@@ -91,7 +91,11 @@ async function openToolPicker() {
       ? list.map((a, i) => `<div class="pk-item" data-i="${i}"><img data-p="${esc(a.path)}" alt=""><span>${esc(a.name)}</span></div>`).join('')
       : `<div class="muted">${t('tools.none')}</div>`;
     $('#pkList').querySelectorAll('.pk-item').forEach(el => { el.onclick = () => add(list[+el.dataset.i]); });
-    $('#pkList').querySelectorAll('img[data-p]').forEach(async img => { img.src = await toolIcon(img.dataset.p) || ''; });
+    $('#pkList').querySelectorAll('img[data-p]').forEach(async img => {
+      const src = await toolIcon(img.dataset.p);
+      if (src) img.src = src;
+      else img.style.visibility = 'hidden';
+    });
   };
   $('#pkSearch').oninput = draw;
   $('#pkSearch').focus();

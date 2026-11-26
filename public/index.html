@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="/vendor/katex.min.css">
 </head>
 <body>
+  <header id="sysMonitorBar" class="sys-bar" title="คลิกเพื่อดูรายละเอียด GPU / CPU / RAM แบบเต็ม"></header>
+  <div id="appShell">
   <button id="sbOpen" class="icon-btn" type="button" data-i18n-title="ui.sbShow"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
   <aside id="sidebar">
     <div class="brand"><img src="/icon.png" alt=""><span>VeloAgent</span><button id="sbToggle" class="icon-btn" type="button" data-i18n-title="ui.sbHide"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
@@ -57,7 +59,7 @@
           <div class="composer-row">
             <button id="attachBtn" class="icon-btn attach-btn" type="button" data-i18n-title="attachHint"><i data-icon="paperclip"></i></button>
             <button id="screenCapBtn" class="icon-btn attach-btn" type="button" data-i18n-title="capHint"><i data-icon="capture"></i></button>
-            <input id="fileAttachInput" type="file" multiple class="hidden" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.xml,.yaml,.yml,.pdf,.docx,.doc">
+            <input id="fileAttachInput" type="file" multiple class="hidden" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.xml,.yaml,.yml,.pdf,.docx,.doc,.xlsx,.xls,.xlsm,.ods">
             <select id="modelSelect" data-i18n-title="modelTitle"></select>
             <div id="tokenMeter" class="token-meter hidden" title="Token Context">
               <div class="token-ring-wrap">
@@ -103,7 +105,7 @@
     <section id="view-conductor" class="view hidden">
       <header class="topbar">
         <div class="crumb"><span data-i18n="cd.title"></span> <span id="cdGate" class="cd-gate"></span></div>
-        <div class="top-actions"><button id="cdPauseBtn" class="ghost"></button></div>
+        <div class="top-actions"><button id="cdWorkspacesBtn" class="ghost" data-i18n="cd.openRoot"></button><button id="cdPauseBtn" class="ghost"></button></div>
       </header>
       <div id="cdBody" class="cd-wrap scroll"></div>
     </section>
@@ -175,6 +177,7 @@
           <h3 data-i18n="set.conn"></h3>
           <div class="row"><b data-i18n="set.claude"></b><span id="stClaude"></span></div>
           <div class="row"><b data-i18n="set.agy"></b><span id="stAgy"></span></div>
+          <div class="row"><b data-i18n="set.chatgpt"></b><span id="stChatgpt"></span></div>
           <div class="row col">
             <b data-i18n="set.geminiKey"></b>
             <div class="inline">
@@ -198,6 +201,17 @@
           </div>
           <div class="row"><b data-i18n="set.failover"></b><input id="failover" type="checkbox"></div>
           <div class="row"><b data-i18n="set.cooldown"></b><input id="cooldown" type="number" min="1" max="600" style="width:90px"></div>
+        </div>
+
+        <div class="card" id="computerCard">
+          <h3 data-i18n="set.computer"></h3>
+          <div class="row"><b data-i18n="set.computerOn"></b><input id="computerControl" type="checkbox"></div>
+          <div class="row"><b data-i18n="set.computerPlugins"></b><input id="computerPlugins" type="checkbox"></div>
+          <div id="computerStatus" class="muted" style="font-size:12.5px;margin:8px 0 10px"></div>
+          <div class="inline">
+            <button id="testComputerBtn" class="ghost" data-i18n="set.computerTest"></button>
+          </div>
+          <small class="muted" data-i18n="set.computerHelp"></small>
         </div>
 
         <div class="card">
@@ -227,6 +241,7 @@
       </div>
     </section>
   </main>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
   <script src="/icons.js"></script>
@@ -234,6 +249,7 @@
   <script src="/i18n.js"></script>
   <script src="/i18n-conductor.js"></script>
   <script src="/app.js"></script>
+  <script src="/sysmon.js"></script>
   <script src="/assistant.js"></script>
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
@@ -241,6 +257,7 @@
   <script src="/tools.js"></script>
   <script src="/supervisor.js"></script>
   <script src="/guide.js"></script>
+  <script src="/nowstrip.js"></script>
   <script src="/create.js"></script>
   <script src="/conductor.js"></script>
 </body>

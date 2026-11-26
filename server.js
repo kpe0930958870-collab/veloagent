@@ -1,15 +1,20 @@
 // VeloAgent — เซิร์ฟเวอร์บนเครื่อง (Node.js ล้วน ไม่มี dependency) + เปิดหน้าต่างแอปด้วย Edge
 import http from 'http';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { createRequire } from 'module';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
   loadSettings, saveSettings, loadSecrets, saveSecrets, log,
-  DATA_DIR, PENDING_DIR, LOCAL_DIR, APPDATA_DIR, OUTBOX_DIR, MIRROR_DIR,
+  DATA_DIR, PENDING_DIR, LOCAL_DIR, APPDATA_DIR, OUTBOX_DIR, MIRROR_DIR, WORK_DIR,
 } from './lib/config.js';
 import { LocalStore, DriveStore, GoogleAuth, Repo } from './lib/storage.js';
 import { detectAll, geminiApi, agy, claudeCli, ollama } from './lib/providers.js';
+import { detectCodex, codex, codexModel } from './lib/codex.js';
+import { claudeQuota, codexLimits, useOf, probeClaude } from './lib/quota.js';
+import { hw, hwUpdate, lowerOllamaPriority } from './lib/hwguard.js';
 import { Engine, newId } from './lib/engine.js';
 import { makeT } from './lib/i18n.js';
 import { exportMemory, memoryMarkdown, GLOBAL_TARGETS } from './lib/memexport.js';
@@ -21,6 +26,11 @@ import { syncToolOutputs } from './lib/toolsync.js';
 import { interpret, ACTIONS } from './lib/operator.js';
 import { proofCheck } from './lib/verify.js';
 import { list as listCheckpoints } from './lib/checkpoint.js';
+import { ensurePyEnv, pyenv } from './lib/pyenv.js';
+import { runAgyBuilder, agyBuilderModel } from './lib/agybuilder.js';
+import { runApiBuilder, apiBuilderModel } from './lib/apibuilder.js';
+import { docxText, pdfPages } from './lib/zip.js';
+import { findInstalledApps, listWindows, captureScreen, launchApp } from './lib/computer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -38,13 +48,14 @@ const observer = new Observer(() => repo, task => assistant.save(task));
 // ผู้คุมตรวจงานอัตโนมัติเมื่อไฟล์หยุดเปลี่ยน (เฉพาะเมื่อมี AI ในเครื่อง — ไม่เสีย token)
 observer.onIdle = async task => {
   if (settings.autoReview === false || !assistant.localModel()) return;
-  if (conductor.owns(task.id)) return; // ศูนย์คุมงานตรวจเองทุกรอบอยู่แล้ว
+  if (conductor.missionFor(task.id)) return; // งานที่ศูนย์คุมงานรับไปแล้ว ศูนย์คุมงานตรวจเองทุกรอบ (กันตรวจซ้อน/ปิดงานเองตอนผู้ใช้เปิดไฟล์ดู)
   const last = (task.reviews || []).at(-1);
   if ((task.reviews || []).length >= (settings.maxRounds || 3) + 3) return; // กันวนไม่รู้จบ
   void last;
   const review = await assistant.reviewWork(task);
   // โหมดอัตโนมัติ: ตรวจผ่าน → ปิดงาน แล้วสกัดบทเรียน (ความจำยังรอผู้ใช้อนุมัติ)
-  if (settings.autoPilot && review.pass && task.status === 'building') {
+  // ปิดงานเอง (ย้ายไฟล์ขึ้น Drive) เฉพาะเมื่อผู้ใช้เปิด autoFinish — ค่าเริ่มต้นเก็บไฟล์ไว้ในเครื่องให้เปิดดูได้ก่อน
+  if (settings.autoPilot && settings.autoFinish === true && review.pass && task.status === 'building') {
     await finishTask(task);
     assistant.learnFromTask(task).catch(e => log('auto learn', e.message));
   }
@@ -128,6 +139,211 @@ function migrateOldPending() {
   }
 }
 
+// ---------------- สถานะฮาร์ดแวร์ระบบ (GPU / CPU / RAM) ----------------
+// ใช้ nvml.dll ผ่าน koffi โดยตรง (ไม่เปิด subprocess → ไม่มีหน้าต่าง CMD/PowerShell เด้ง และอ่านได้ใน <0.1ms)
+// หาก nvml.dll ยังไม่พร้อมหรือการ์ดจอสลับโหมดพัก (Optimus) จะลองใหม่เป็นระยะ และมี fallback ไป nvidia-smi.exe (windowsHide: true)
+const require = createRequire(import.meta.url);
+let prevCpuSnap = null;
+let sysStatsCache = { ts: 0, data: null };
+let nvmlState = null; // null = ยังไม่ลอง | object = พร้อมใช้
+let nvmlNextRetryAt = 0;
+let nvmlLoggedErr = false;
+
+function initNvml() {
+  if (nvmlState) return nvmlState;
+  if (Date.now() < nvmlNextRetryAt) return null;
+  try {
+    const koffi = require('koffi');
+    const dllPath = [
+      'C:\\Windows\\System32\\nvml.dll',
+      'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll',
+    ].find(p => fs.existsSync(p));
+    if (!dllPath) {
+      nvmlNextRetryAt = Date.now() + 60_000;
+      return null;
+    }
+    const lib = koffi.load(dllPath);
+    const nvmlInit = lib.func('int nvmlInit_v2()');
+    const initRc = nvmlInit();
+    if (initRc !== 0) {
+      if (!nvmlLoggedErr) { nvmlLoggedErr = true; log('nvml init_v2 code', initRc); }
+      nvmlNextRetryAt = Date.now() + 15_000;
+      return null;
+    }
+    const getHandle = lib.func('int nvmlDeviceGetHandleByIndex_v2(uint32 index, _Out_ void **device)');
+    const devOut = [null];
+    const hRc = getHandle(0, devOut);
+    if (hRc !== 0 || !devOut[0]) {
+      if (!nvmlLoggedErr) { nvmlLoggedErr = true; log('nvml getHandle code', hRc); }
+      nvmlNextRetryAt = Date.now() + 15_000;
+      return null;
+    }
+    const Util = koffi.types.nvmlUtilization_t || koffi.struct('nvmlUtilization_t', { gpu: 'uint32', memory: 'uint32' });
+    const Mem = koffi.types.nvmlMemory_t || koffi.struct('nvmlMemory_t', { total: 'uint64', free: 'uint64', used: 'uint64' });
+    void Util; void Mem;
+    const getName = lib.func('int nvmlDeviceGetName(void *device, _Out_ uint8_t *name, uint32 length)');
+    const getUtil = lib.func('int nvmlDeviceGetUtilizationRates(void *device, _Out_ nvmlUtilization_t *util)');
+    const getTemp = lib.func('int nvmlDeviceGetTemperature(void *device, int sensorType, _Out_ uint32 *temp)');
+    const getMem = lib.func('int nvmlDeviceGetMemoryInfo(void *device, _Out_ nvmlMemory_t *mem)');
+    const nameBuf = Buffer.alloc(96);
+    const gpuName = getName(devOut[0], nameBuf, 96) === 0 ? nameBuf.toString('utf8').replace(/\0.*$/, '').trim() : 'NVIDIA GPU';
+    nvmlState = { dev: devOut[0], gpuName, getUtil, getTemp, getMem };
+    nvmlLoggedErr = false;
+    return nvmlState;
+  } catch (e) {
+    if (!nvmlLoggedErr) { nvmlLoggedErr = true; log('nvml init error', e.message); }
+    nvmlNextRetryAt = Date.now() + 30_000;
+    return null;
+  }
+}
+
+function readCpuPct() {
+  const cpus = os.cpus() || [];
+  let idle = 0, total = 0;
+  for (const c of cpus) {
+    idle += c.times.idle;
+    total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+  }
+  let pct = 0;
+  if (prevCpuSnap && total > prevCpuSnap.total) {
+    const dIdle = idle - prevCpuSnap.idle;
+    const dTotal = total - prevCpuSnap.total;
+    pct = Math.max(0, Math.min(100, Math.round((1 - dIdle / dTotal) * 100)));
+  }
+  prevCpuSnap = { idle, total };
+  return { pct, cores: cpus.length, model: (cpus[0]?.model || '').trim() };
+}
+
+function readGpuStatsNvml() {
+  const nv = initNvml();
+  if (!nv) return null;
+  try {
+    const util = {};
+    const temp = [0];
+    const mem = {};
+    const uRc = nv.getUtil(nv.dev, util);
+    const tRc = nv.getTemp(nv.dev, 0, temp);
+    const mRc = nv.getMem(nv.dev, mem);
+    // NVML_ERROR_GPU_IS_LOST (15) หรือ error อื่นทั้งหมด → รีเซ็ตให้ init ใหม่รอบหน้า
+    if (uRc !== 0 && tRc !== 0 && mRc !== 0) {
+      if (uRc === 15 || tRc === 15 || mRc === 15) nvmlState = null;
+      return null;
+    }
+    return {
+      name: nv.gpuName,
+      pct: uRc === 0 ? Math.max(0, Math.min(100, Math.round(util.gpu || 0))) : 0,
+      temp: tRc === 0 ? Math.round(temp[0]) : null,
+      vramUsedMb: mRc === 0 ? Math.round(Number(mem.used) / 1048576) : null,
+      vramTotalMb: mRc === 0 ? Math.round(Number(mem.total) / 1048576) : null,
+    };
+  } catch {
+    nvmlState = null;
+    return null;
+  }
+}
+
+let nvsmiCache = { ts: 0, data: null };
+function readGpuStatsSmiFallback() {
+  if (Date.now() - nvsmiCache.ts < 15_000) return Promise.resolve(nvsmiCache.data);
+  const smi = [
+    'C:\\Windows\\System32\\nvidia-smi.exe',
+    'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe',
+  ].find(p => fs.existsSync(p));
+  if (!smi) return Promise.resolve(null);
+  return new Promise(resolve => {
+    let out = '';
+    const p = spawn(smi, [
+      '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total',
+      '--format=csv,noheader,nounits',
+    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const timer = setTimeout(() => { try { p.kill(); } catch { /* ignore */ } }, 3000);
+    p.stdout.on('data', d => { out += d; });
+    p.on('error', () => { clearTimeout(timer); resolve(null); });
+    p.on('close', code => {
+      clearTimeout(timer);
+      if (code !== 0 || !out.trim()) { nvsmiCache = { ts: Date.now(), data: null }; return resolve(null); }
+      const parts = out.trim().split(/\r?\n/)[0].split(',').map(s => s.trim());
+      if (parts.length < 5) return resolve(null);
+      const num = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
+      const data = {
+        name: parts[0] || 'NVIDIA GPU',
+        pct: Math.max(0, Math.min(100, num(parts[1]) ?? 0)),
+        temp: num(parts[2]),
+        vramUsedMb: num(parts[3]),
+        vramTotalMb: num(parts[4]),
+      };
+      nvsmiCache = { ts: Date.now(), data };
+      resolve(data);
+    });
+  });
+}
+
+let pdhCpuState = null; // null = ยังไม่ลอง | false = ใช้ไม่ได้ | object = พร้อมใช้
+function readCpuTemp() {
+  if (pdhCpuState === false) return null;
+  try {
+    if (!pdhCpuState) {
+      const koffi = require('koffi');
+      const pdh = koffi.load('pdh.dll');
+      const FmtVal = koffi.types.PDH_FMT_COUNTERVALUE || koffi.struct('PDH_FMT_COUNTERVALUE', { CStatus: 'uint32', doubleValue: 'double' });
+      void FmtVal;
+      const openQ = pdh.func('uint32 __stdcall PdhOpenQueryW(void*, uintptr_t, _Out_ intptr_t*)');
+      const addC = pdh.func('uint32 __stdcall PdhAddEnglishCounterW(intptr_t, str16, uintptr_t, _Out_ intptr_t*)');
+      const collect = pdh.func('uint32 __stdcall PdhCollectQueryData(intptr_t)');
+      const getV = pdh.func('uint32 __stdcall PdhGetFormattedCounterValue(intptr_t, uint32, _Out_ uint32*, _Out_ PDH_FMT_COUNTERVALUE*)');
+      const q = [0];
+      if (openQ(null, 0, q) !== 0) { pdhCpuState = false; return null; }
+      const c = [0];
+      const paths = [
+        '\\Thermal Zone Information(\\_TZ.THRM)\\High Precision Temperature',
+        '\\Thermal Zone Information(\\_TZ.TZ00)\\High Precision Temperature',
+        '\\Thermal Zone Information(\\_TZ.THRM)\\Temperature',
+      ];
+      let added = false;
+      for (const cp of paths) {
+        if (addC(q[0], cp, 0, c) === 0) { added = true; break; }
+      }
+      if (!added) { pdhCpuState = false; return null; }
+      pdhCpuState = { q: q[0], c: c[0], collect, getV };
+    }
+    if (pdhCpuState.collect(pdhCpuState.q) !== 0) return null;
+    const v = {};
+    const t = [0];
+    if (pdhCpuState.getV(pdhCpuState.c, 0x00000200, t, v) !== 0 || v.CStatus !== 0) return null;
+    const raw = Number(v.doubleValue);
+    // High Precision Temperature มีหน่วยเป็น 0.1 Kelvin (เช่น 3232 = 323.2K = 50.1°C), Temperature เป็น Kelvin
+    const c = raw > 1000 ? (raw / 10) - 273.15 : raw - 273.15;
+    if (!Number.isFinite(c) || c <= 0 || c >= 130) return null;
+    return Math.round(c);
+  } catch {
+    pdhCpuState = false;
+    return null;
+  }
+}
+
+async function getSystemStats() {
+  const now = Date.now();
+  if (sysStatsCache.data && now - sysStatsCache.ts < 1500) return sysStatsCache.data;
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const usedMem = Math.max(0, totalMem - freeMem);
+  const totalGb = +(totalMem / (1024 ** 3)).toFixed(1);
+  const usedGb = +(usedMem / (1024 ** 3)).toFixed(1);
+  const ramPct = totalMem ? Math.round((usedMem / totalMem) * 100) : 0;
+
+  const cpu = readCpuPct();
+  const cpuTemp = readCpuTemp();
+  const gpu = readGpuStatsNvml() || await readGpuStatsSmiFallback();
+  const data = {
+    ts: Date.now(),
+    gpu,
+    cpu: { pct: cpu.pct, temp: cpuTemp, cores: cpu.cores, model: cpu.model },
+    ram: { pct: ramPct, usedGb, totalGb },
+  };
+  sysStatsCache = { ts: Date.now(), data };
+  return data;
+}
+
 // ---------------- สุขภาพ Drive: ตรวจทุก 10 นาที (มีปัญหา: ทุก 1 นาที) ----------------
 const HEALTH_MSG = {
   offline: 'เชื่อมต่อ Google Drive ไม่ได้ (เน็ตหลุด) — งานใหม่เก็บไว้ชั่วคราวบนไดรฟ์ D: แล้วจะส่งขึ้นเองเมื่อเน็ตกลับมา',
@@ -199,6 +415,7 @@ async function publicState() {
     connections: {
       claudeCli: claudeCli.path,
       agy: agy.path,
+      chatgpt: codex.path && codex.loggedIn ? codex.path : null, // ChatGPT ผ่าน Codex (บัญชี ChatGPT)
       geminiKey: sec.geminiApiKey ? '••••' + sec.geminiApiKey.slice(-4) : '',
       drive: Boolean(sec.driveRefreshToken),
     },
@@ -255,11 +472,72 @@ async function handle(req, res) {
   if (!p.startsWith('/api/')) return serveStatic(p, res);
 
   if (p === '/api/ping') { lastPing = Date.now(); return json(res, 200, { ok: true }); }
+  if (p === '/api/workspaces/open' && req.method === 'POST') {
+    fs.mkdirSync(WORKSPACE_ROOT, { recursive: true });
+    spawn('explorer.exe', [WORKSPACE_ROOT], { detached: true, stdio: 'ignore' }).unref();
+    return json(res, 200, { ok: true, dir: WORKSPACE_ROOT });
+  }
+  if (p === '/api/computer/status' && req.method === 'GET') {
+    const apps = findInstalledApps();
+    let plugins = [];
+    try {
+      const cj = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf-8'));
+      plugins = Object.keys(cj.mcpServers || {});
+    } catch { /* ignore */ }
+    return json(res, 200, {
+      enabled: Boolean(settings.computerControl),
+      pluginsEnabled: settings.computerPlugins !== false,
+      appCount: apps.length,
+      spss: apps.find(a => /spss/i.test(a.name))?.target || null,
+      apps: apps.slice(0, 40),
+      plugins,
+      windows: listWindows().length,
+    });
+  }
+  if (p === '/api/computer/test' && req.method === 'POST') {
+    const body = await readBody(req);
+    const apps = findInstalledApps();
+    const wins = listWindows();
+    const shot = await captureScreen(path.join(WORK_DIR, 'computer-test.png'));
+    let launched = null;
+    if (body.launch) launched = launchApp(body.launch, body.args || []);
+    return json(res, 200, {
+      ok: true,
+      appCount: apps.length,
+      spss: apps.find(a => /spss/i.test(a.name))?.target || null,
+      windows: wins.length,
+      screen: { width: shot.width, height: shot.height, path: shot.path, bytes: shot.base64 ? Math.round(shot.base64.length * 0.75) : 0 },
+      launched,
+    });
+  }
   // ปิดโปรแกรมแบบปกติ (เฉพาะคำขอจากเครื่องนี้) — คืนหน้าต่างแอปที่ Dock ไว้และบันทึกข้อมูลก่อนปิด
   if (p === '/api/app/quit' && req.method === 'POST') {
     json(res, 200, { ok: true });
     setTimeout(() => (globalThis.veloAppQuit ? globalThis.veloAppQuit() : shutdown()), 100);
     return;
+  }
+  // รีสตาร์ทโปรแกรม (โหลดโค้ดใหม่) — เฉพาะคำขอจากเครื่องนี้
+  if (p === '/api/app/restart' && req.method === 'POST') {
+    json(res, 200, { ok: true });
+    setTimeout(() => (globalThis.veloAppRestart ? globalThis.veloAppRestart() : shutdown()), 100);
+    return;
+  }
+  // ท้าย server.log (วินิจฉัยปัญหาจากหน้าโปรแกรม) — เฉพาะคำขอจากเครื่องนี้
+  if (p === '/api/log/tail' && req.method === 'GET') {
+    const n = Math.min(2000, Number(url.searchParams.get('n')) || 200);
+    const grep = url.searchParams.get('grep') || '';
+    let lines = [];
+    try { lines = fs.readFileSync(path.join(LOCAL_DIR, 'server.log'), 'utf-8').split(/\r?\n/); } catch { /* ignore */ }
+    if (grep) lines = lines.filter(l => l.toLowerCase().includes(grep.toLowerCase()));
+    return json(res, 200, { lines: lines.slice(-n) });
+  }
+  // ทดสอบตัวสร้างงานสำรอง (Antigravity บัญชี Pro / Gemini API) กับงานจริงเล็ก ๆ: Word + PDF ภาษาไทย 1 หน้า
+  if (p === '/api/selftest/builders' && req.method === 'GET') return json(res, 200, { ...SELFTEST, pyenv });
+  if (p === '/api/selftest/builders' && req.method === 'POST') {
+    if (SELFTEST.running) return json(res, 409, { error: 'running' });
+    const { engines = ['agy', 'api'] } = await readBody(req);
+    runSelftest(engines).catch(e => { SELFTEST.running = false; SELFTEST.error = e.message; });
+    return json(res, 200, { ok: true });
   }
   if (p === '/api/state' && req.method === 'GET') return json(res, 200, await publicState());
 
@@ -338,6 +616,70 @@ async function handle(req, res) {
     }
   }
 
+  // ----- สถานะฮาร์ดแวร์เครื่อง (GPU / CPU / RAM) -----
+  if (p === '/api/system/stats' && req.method === 'GET') return json(res, 200, await getSystemStats());
+
+  // ----- แปลงไฟล์ Excel รุ่นเก่า (.xls) เป็นข้อความตาราง -----
+  if (p === '/api/parse-excel' && req.method === 'POST') {
+    const { name, data } = await readBody(req);
+    if (!data) return json(res, 400, { ok: false, error: t('noContent') });
+    const tmpFile = path.join(tempDir(), `xls_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.xls`);
+    try {
+      fs.writeFileSync(tmpFile, Buffer.from(data, 'base64'));
+      const psScript = `
+        $ErrorActionPreference = 'Stop'
+        $excel = New-Object -ComObject Excel.Application
+        $excel.Visible = $false
+        $excel.DisplayAlerts = $false
+        try {
+          $wb = $excel.Workbooks.Open('${tmpFile.replace(/'/g, "''")}', $null, $true)
+          $out = New-Object System.Text.StringBuilder
+          foreach ($ws in $wb.Worksheets) {
+            [void]$out.AppendLine("## Sheet: $($ws.Name)")
+            $used = $ws.UsedRange
+            $rows = [Math]::Min(2000, $used.Rows.Count)
+            $cols = [Math]::Min(50, $used.Columns.Count)
+            for ($r = 1; $r -le $rows; $r++) {
+              $vals = @()
+              for ($c = 1; $c -le $cols; $c++) {
+                $v = [string]$used.Cells.Item($r, $c).Text
+                $vals += ($v -replace '\\r?\\n', ' ' -replace '\\|', '\\|').Trim()
+              }
+              if (($vals | Where-Object { $_ -ne '' }).Count -gt 0) {
+                [void]$out.AppendLine('| ' + ($vals -join ' | ') + ' |')
+                if ($r -eq 1) { [void]$out.AppendLine('| ' + (($vals | ForEach-Object { '---' }) -join ' | ') + ' |') }
+              }
+            }
+            [void]$out.AppendLine('')
+          }
+          $wb.Close($false)
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          Write-Output $out.ToString()
+        } finally {
+          $excel.Quit()
+          [void][System.Runtime.Interopservices.Marshal]::ReleaseComObject($excel)
+        }
+      `;
+      const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+      const text = await new Promise((resolve, reject) => {
+        const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true });
+        let out = '', err = '';
+        child.stdout.on('data', d => { out += d.toString('utf8'); });
+        child.stderr.on('data', d => { err += d.toString('utf8'); });
+        child.on('error', reject);
+        child.on('close', code => {
+          if (code === 0 && out.trim()) resolve(out.trim().slice(0, 80000));
+          else reject(new Error(err.trim() || 'ไม่พบ Microsoft Excel สำหรับอ่านไฟล์ .xls รุ่นเก่า กรุณาบันทึกไฟล์เป็น .xlsx หรือ .csv'));
+        });
+      });
+      return json(res, 200, { ok: true, text });
+    } catch (e) {
+      return json(res, 200, { ok: false, error: e.message });
+    } finally {
+      try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
+    }
+  }
+
   // ----- ชิ้นงาน: บันทึกไฟล์ (เช่น ภาพ PNG จากตัวแก้ภาพ) ลง Drive ตามหมวด -----
   if (p === '/api/works' && req.method === 'POST') {
     const { name, dataBase64, text } = await readBody(req);
@@ -381,19 +723,46 @@ async function handle(req, res) {
 
   // ----- smart assistant tasks -----
   if (p === '/api/tasks' && req.method === 'POST') {
-    const { goal, projectId, attachments } = await readBody(req);
+    const { goal, projectId, attachments, outputs } = await readBody(req);
     const atts = Array.isArray(attachments) ? attachments : [];
     if (!goal?.trim() && !atts.length) return json(res, 400, { error: t('needText') });
     const finalGoal = (goal || (atts[0] ? `ไฟล์: ${atts[0].name}` : '')).trim().slice(0, 4000);
-    const task = await assistant.create({ goal: finalGoal, projectId, attachments: atts });
-    return json(res, 200, task);
+    const task = await assistant.create({ goal: finalGoal, projectId, attachments: atts, outputs });
+    // โหมดอัตโนมัติ: ส่งต่อให้ศูนย์คุมงานทำเองจนเสร็จทันที (อนุมัติแผน/ค้นคว้า/สร้าง/ตรวจ/แก้ — ไม่ต้องกดอะไร)
+    if (settings.autoPilot && task.plan) conductor.adopt(task);
+    return json(res, 200, { ...task, mission: conductor.missionFor(task.id) });
   }
   if (seg[1] === 'tasks' && seg[2]) {
     const task = await repo.load(`task_${seg[2]}.json`);
     if (!task) return json(res, 404, { error: t('notFound') });
-    if (!seg[3] && req.method === 'GET') return json(res, 200, { ...task, running: assistant.running.has(task.id) });
+    if (!seg[3] && req.method === 'GET') {
+      // งานที่ยังไม่เสร็จและยังไม่มีใครคุม (เช่น งานเก่าก่อนเปิดโหมดอัตโนมัติ) → ศูนย์คุมงานรับไปทำต่อเองทันทีที่เปิดดู
+      // ภารกิจเก่าที่ค้าง "รอคุณ" (ก่อนระบบส่งงานเองเสมอ) ก็รับไปทำต่อด้วย — ยกเว้นผู้ใช้ตั้งให้ถามก่อน
+      const mm = conductor.missionFor(task.id);
+      if (settings.autoPilot && task.plan && task.status !== 'done' && claudeCli.path && !assistant.running.has(task.id) && (!mm || (mm.status === 'needs_you' && mm.reason !== 'ask'))) conductor.adopt(task);
+      return json(res, 200, { ...task, running: assistant.running.has(task.id), mission: conductor.missionFor(task.id), deliverables: assistant.deliverables(task) });
+    }
+    // ให้ระบบทำต่อเองจนเสร็จ (ศูนย์คุมงาน: Claude Code แบบไม่มีหน้าต่าง + ตรวจ + แก้ วนเอง)
+    if (seg[3] === 'autopilot' && req.method === 'POST') {
+      const { message } = await readBody(req);
+      if (!task.plan) return json(res, 400, { error: t('notFound') });
+      if (!claudeCli.path) return json(res, 400, { error: 'ไม่พบ Claude Code (claude.exe) ในเครื่อง' });
+      const m = conductor.adopt(task, { message: typeof message === 'string' ? message : '' });
+      return json(res, 200, { ok: true, mission: conductor.missionFor(task.id), no: m.no });
+    }
+    // เปิดชิ้นงาน (Word/PDF/…) ด้วยโปรแกรมปกติของ Windows — เฉพาะไฟล์ในโฟลเดอร์งานนี้
+    if (seg[3] === 'open-file' && req.method === 'POST') {
+      const { rel, reveal } = await readBody(req);
+      const root = task.workspace;
+      const full = root && typeof rel === 'string' ? path.resolve(root, rel) : null;
+      if (!full || !full.startsWith(path.resolve(root) + path.sep) || !fs.existsSync(full)) return json(res, 404, { error: t('notFound') });
+      spawn('explorer.exe', reveal ? ['/select,', full] : [full], { detached: true, stdio: 'ignore' }).unref();
+      return json(res, 200, { ok: true });
+    }
     if (!seg[3] && req.method === 'DELETE') {
       assistant.stop(task.id);
+      // หยุดและลบภารกิจของงานนี้ด้วย — ไม่งั้นศูนย์คุมงานยังเขียนไฟล์ต่อหลังผู้ใช้ลบงานแล้ว
+      for (const m of conductor.state.missions.filter(x => x.taskId === task.id)) conductor.remove(m);
       repo.remove(`task_${task.id}.json`);
       repo.index.tasks = (repo.index.tasks || []).filter(x => x.id !== task.id);
       repo.touch('index.json');
@@ -511,6 +880,21 @@ async function handle(req, res) {
 
   // ----- ศูนย์คุมงาน (Conductor) -----
   if (p === '/api/conductor' && req.method === 'GET') return json(res, 200, conductor.publicState());
+  // โควตา/สถานะของ AI ทุกตัว (หน้าศูนย์คุมงาน) — POST = ขอตัวเลข Claude ล่าสุด (เรียก Haiku สั้น ๆ 1 ครั้ง)
+  if (p === '/api/quotas' && (req.method === 'GET' || req.method === 'POST')) {
+    if (req.method === 'POST') await probeClaude(claudeCli.path);
+    const cs = conductor.state;
+    const until = x => (x && x > Date.now() ? x : null);
+    let loaded = [];
+    try { loaded = ((await (await fetch('http://127.0.0.1:11434/api/ps', { signal: AbortSignal.timeout(2000) })).json()).models || []).map(m => ({ id: m.name, vram: m.size_vram || 0 })); } catch { /* Ollama ไม่ทำงาน */ }
+    return json(res, 200, {
+      claude: { ready: Boolean(claudeCli.path), quota: claudeQuota(), use: useOf('claude'), limitedUntil: until(cs.claudeLimitUntil) || until(engine.cooldown['claude-cli']) },
+      chatgpt: { ready: Boolean(codex.path && codex.loggedIn), model: codexModel(settings), models: codex.models, quota: codexLimits(), use: useOf('chatgpt'), limitedUntil: until(cs.codexLimitUntil) || until(engine.cooldown.chatgpt) },
+      agy: { ready: Boolean(agy.path), use: useOf('agy'), limitedUntil: until(cs.agyLimitUntil) || until(engine.cooldown.agy) },
+      gemini: { ready: Boolean(geminiApi.apiKey), use: useOf('gemini-api'), limitedUntil: until(engine.cooldown['gemini-api']) },
+      local: { ready: ollama.available, models: ollama.models.map(m => m.id), writer: assistant.localWriter(), supervisor: assistant.localModel(), loaded, use: useOf('ollama'), guard: { localOk: hw.localOk, why: hw.why, until: hw.until, hot: hw.hot, hotWhy: hw.hotWhy } },
+    });
+  }
   if (p === '/api/conductor/pause' && req.method === 'POST') { conductor.state.paused = true; conductor.note('pause'); return json(res, 200, conductor.publicState()); }
   if (p === '/api/conductor/resume' && req.method === 'POST') {
     conductor.state.paused = false; conductor.state.limitUntil = null; conductor.note('resume');
@@ -518,18 +902,28 @@ async function handle(req, res) {
     return json(res, 200, conductor.publicState());
   }
   if (p === '/api/conductor/missions' && req.method === 'POST') {
-    const { goal, projectId, approve } = await readBody(req);
-    try { return json(res, 200, conductor.add({ goal, projectId, approve })); } catch (e) { return json(res, 400, { error: e.message }); }
+    const { goal, projectId, approve, attachments } = await readBody(req);
+    const atts = Array.isArray(attachments) ? attachments : [];
+    try { return json(res, 200, conductor.add({ goal, projectId, approve, attachments: atts })); } catch (e) { return json(res, 400, { error: e.message }); }
   }
   if (p === '/api/conductor/command' && req.method === 'POST') {
     // ผู้ควบคุมเครื่อง: ภาษาพูด → การกระทำที่อนุญาต (AI ตีความ = ต้องยืนยันก่อนถ้ามีผลจริง)
-    const { text, apps, intent: confirmed, projectId, approve } = await readBody(req);
+    const { text, apps, intent: confirmed, projectId, approve, attachments } = await readBody(req);
+    const atts = Array.isArray(attachments) ? attachments : [];
     const appNames = Array.isArray(apps) ? apps.map(String).slice(0, 60) : [];
-    let intent = confirmed && ACTIONS[confirmed.action] ? { ...confirmed, confirm: false } : await interpret(assistant, String(text || '').slice(0, 2000), appNames);
+    const cleanText = String(text || '').trim();
+    let intent;
+    if (confirmed && ACTIONS[confirmed.action]) {
+      intent = { ...confirmed, confirm: false };
+    } else if (!cleanText && atts.length) {
+      intent = { action: 'add_mission', args: { goal: `ไฟล์: ${atts[0].name || 'งานใหม่'}` }, by: 'rule', confirm: false };
+    } else {
+      intent = await interpret(assistant, cleanText.slice(0, 2000), appNames);
+    }
     if (intent.confirm) return json(res, 200, { intent, needConfirm: true });
     let result = null;
     const a = intent.args || {};
-    if (intent.action === 'add_mission') result = conductor.add({ goal: a.goal || text, projectId, approve });
+    if (intent.action === 'add_mission') result = conductor.add({ goal: a.goal || cleanText || `ไฟล์: ${atts[0]?.name || 'งานใหม่'}`, projectId, approve, attachments: atts });
     else if (intent.action === 'pause') { conductor.state.paused = true; conductor.note('pause'); }
     else if (intent.action === 'resume') { conductor.state.paused = false; conductor.state.limitUntil = null; conductor.note('resume'); conductor.tick().catch(() => {}); }
     else if (intent.action === 'stop_mission') { const m = conductor.find(a.no); if (m) result = await conductor.action(m, 'stop'); }
@@ -609,7 +1003,8 @@ async function handle(req, res) {
   // ----- settings -----
   if (p === '/api/settings' && req.method === 'POST') {
     const b = await readBody(req);
-    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore', 'autoRoute', 'escalate', 'conductor', 'conductorHours', 'conductorIdleMinutes', 'conductorNightStart', 'conductorNightEnd', 'conductorModel', 'proofGate', 'conductorQuality', 'conductorShell', 'conductorJudge', 'conductorJudgeMin']) if (b[k] !== undefined) settings[k] = b[k];
+    for (const k of ['defaultModel', 'geminiDefault', 'agyDefault', 'failover', 'cooldownMinutes', 'uiLang', 'replyLang', 'researchVia', 'tools', 'toolsSeeded', 'supervisor', 'localModel', 'autoReview', 'autoRevise', 'maxRounds', 'memoryExport', 'autoPilot', 'autoApproveScore', 'autoRoute', 'escalate', 'conductor', 'conductorHours', 'conductorIdleMinutes', 'conductorNightStart', 'conductorNightEnd', 'conductorModel', 'proofGate', 'conductorQuality', 'conductorShell', 'conductorJudge', 'conductorJudgeMin', 'conductorMaxMinutes', 'autoFinish', 'builderFallback', 'fallbackBuilderModel', 'codexModel', 'localWriter', 'bgStart', 'computerControl', 'computerPlugins']) if (b[k] !== undefined) settings[k] = b[k];
+    if (b.bgStart !== undefined) setTimeout(() => globalThis.veloStartup?.(), 300); // เพิ่ม/ลบทางลัดเปิดเบื้องหลังตอนล็อกอิน Windows
     saveSettings(settings);
     return json(res, 200, { ok: true });
   }
@@ -633,6 +1028,7 @@ async function handle(req, res) {
   }
   if (p === '/api/settings/refresh' && req.method === 'POST') {
     detectAll();
+    detectCodex();
     await Promise.all([agy.loadModels(), geminiApi.loadModels(), ollama.loadModels()]);
     await engine.resolveClaudeAliases(true);
     return json(res, 200, { ok: true });
@@ -754,9 +1150,63 @@ server.on('error', e => {
   process.exit(1);
 });
 
+const SELFTEST = { running: false, startedAt: null, results: [], error: '' };
+async function runSelftest(engines) {
+  Object.assign(SELFTEST, { running: true, startedAt: Date.now(), results: [], error: '' });
+  try {
+    await ensurePyEnv();
+    for (const eng of engines) {
+      const dir = path.join(WORK_DIR, 'selftest', `${new Date().toISOString().replace(/[:.]/g, '-')}-${eng}`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'brief.md'), `# Brief — ทดสอบระบบ VeloAgent
+
+## Goal
+เอกสารภาษาไทย 1 หน้า หัวข้อ "ทดสอบระบบสร้างงานอัตโนมัติ VeloAgent" มี 3 ย่อหน้าสั้น ๆ (ความเป็นมา, วิธีทำงาน, สรุป) และตาราง 1 ตาราง 3 แถว
+
+## Deliverable & format
+- \`output/ทดสอบ.docx\` (Word, ฟอนต์ TH SarabunPSK ขนาด 16)
+- \`output/ทดสอบ.pdf\` (เนื้อหาเดียวกับ docx)
+
+## Acceptance checklist
+- [ ] \`ทดสอบ.docx\` มีหัวข้อ \`ความเป็นมา\`, \`วิธีทำงาน\`, \`สรุป\`
+- [ ] \`ทดสอบ.pdf\` มีอยู่และเปิดได้
+`, 'utf-8');
+      const prompt = 'Read brief.md in this folder and build the deliverable it describes. OUTPUT FILES: a Word document (.docx) + a PDF (.pdf) with the same content, in the output folder. Do not create any other files except the build script.';
+      const live = [];
+      const say = t => { live.push(String(t).slice(0, 120)); if (live.length > 40) live.shift(); SELFTEST.live = `${eng}: ${t}`; };
+      const t0 = Date.now();
+      const row = { engine: eng, dir, ok: false, ms: 0, files: [], usage: null, text: '', error: '', model: '' };
+      SELFTEST.results.push(row);
+      try {
+        const s = loadSettings();
+        row.model = eng === 'agy' ? agyBuilderModel(s) || '(default)' : apiBuilderModel(s);
+        const res = eng === 'agy'
+          ? await runAgyBuilder(dir, prompt, { model: eng === 'agy' && row.model !== '(default)' ? row.model : undefined, say })
+          : await runApiBuilder(dir, prompt, { model: row.model, say });
+        row.usage = res.usage; row.text = String(res.text || '').slice(0, 1500);
+      } catch (e) { row.error = e.message; }
+      row.ms = Date.now() - t0;
+      row.live = live.slice(-15);
+      const docx = path.join(dir, 'output', 'ทดสอบ.docx'), pdf = path.join(dir, 'output', 'ทดสอบ.pdf');
+      const dt = fs.existsSync(docx) ? docxText(docx) : '';
+      const pages = fs.existsSync(pdf) ? pdfPages(pdf) : 0;
+      row.files = Object.keys(scanFilesSafe(dir));
+      row.docxChars = dt.length; row.docxHasHeadings = ['ความเป็นมา', 'วิธีทำงาน', 'สรุป'].every(h => dt.includes(h)); row.pdfPages = pages;
+      row.ok = row.docxHasHeadings && pages > 0;
+    }
+  } finally { SELFTEST.running = false; }
+}
+function scanFilesSafe(dir) { try { const out = {}; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (['.venv', '.git', 'node_modules', '__pycache__'].includes(e.name)) continue; const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else out[path.relative(dir, f).replace(/\\/g, '/')] = fs.statSync(f).size; } }; walk(dir); return out; } catch { return {}; } }
+
+// ดูแลฮาร์ดแวร์: อ่าน GPU/CPU/RAM ทุก 15 วิ → AI ในเครื่องหลบเมื่อโปรแกรมอื่นใช้ GPU หนัก/เครื่องร้อน · ลดความสำคัญของ Ollama
+setInterval(() => { getSystemStats().then(st => hwUpdate(st)).catch(() => {}); }, 15_000).unref();
+setInterval(lowerOllamaPriority, 5 * 60_000).unref();
+setTimeout(lowerOllamaPriority, 20_000).unref();
+
 (async () => {
   try {
     detectAll();
+    setTimeout(() => { try { detectCodex(); } catch (e) { log('codex detect', e.message); } }, 1500); // ChatGPT (Codex) — ใช้ PowerShell หาตำแหน่ง ~1–2 วิ ไม่ให้หน่วงการเปิดโปรแกรม
     const sec = await loadSecrets();
     geminiApi.apiKey = sec.geminiApiKey || null;
     repo = await makeRepo().catch(async e => {
@@ -771,6 +1221,7 @@ server.on('error', e => {
       log(`VeloAgent running at ${ORIGIN} (storage: ${repo.kind}, data: ${LOCAL_DIR})`);
       openWindow();
       backfillWorks().catch(e => log('backfill works', e.message));
+      ensurePyEnv().catch(e => log('pyenv', e.message)); // Python กลางสำหรับสร้าง Word/PDF (ครั้งแรกใช้เวลาไม่กี่นาที เบื้องหลัง)
       scheduleHealth(5_000);
     });
     Promise.all([agy.loadModels(), geminiApi.loadModels(), ollama.loadModels()]).then(() => engine.resolveClaudeAliases()).catch(() => {});

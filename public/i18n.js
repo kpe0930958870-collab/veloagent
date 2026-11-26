@@ -1099,3 +1099,239 @@ Object.assign(window.I18N.en, {
   'cr.savedDrive': 'Image saved to Google Drive (ชิ้นงาน › {cat})',
   'cr.saveDriveFail': 'Could not save to Drive',
 });
+
+// แถบ "ตอนนี้" (public/nowstrip.js) + โหมดอัตโนมัติผ่านศูนย์คุมงาน (2026-11-25)
+Object.assign(window.I18N.th, {
+  'ns.secAgo': '{n} วิที่แล้ว', 'ns.minAgo': '{n} นาทีที่แล้ว', 'ns.hrAgo': '{n} ชม.ที่แล้ว',
+  'ns.min': '{n} นาที', 'ns.hr': '{h} ชม. {m} นาที',
+  'ns.queued': 'เข้าคิวแล้ว — จะเริ่มในไม่กี่วินาที', 'ns.queuedN': 'รอคิว — มีงานก่อนหน้า {n} งาน',
+  'ns.q.off': 'ศูนย์คุมงานปิดอยู่ (เปิดได้ที่หน้า ศูนย์คุมงาน)', 'ns.q.paused': 'ศูนย์คุมงานพักอยู่ — กด "ไปต่อ" ที่หน้า ศูนย์คุมงาน',
+  'ns.q.limit': 'โควตา Claude เต็ม — จะทำต่อเองเวลา {time}', 'ns.q.user-active': 'รอคุณเลิกใช้เครื่องก่อน (ตั้งไว้ "ตอนฉันไม่อยู่")', 'ns.q.hours': 'รอช่วงเวลาที่ตั้งไว้ (กลางคืน)', 'ns.q.wait': 'รอคิว',
+  'ns.s.planning': 'กำลังวางแผน', 'ns.s.researching': 'กำลังค้นคว้าและเขียน brief', 'ns.s.building': 'กำลังสร้างชิ้นงาน', 'ns.s.reviewing': 'กำลังตรวจงาน', 'ns.s.revising': 'กำลังแก้ตามผลตรวจ',
+  'ns.round': 'รอบ {n}',
+  'ns.passed': 'เสร็จแล้ว — ผ่านการตรวจ {score}/100', 'ns.accepted': 'รับงานแล้ว',
+  'ns.needsYou': 'รอคุณตัดสินใจ — งานล่าสุดเปิดดูได้ด้านล่าง',
+  'ns.needs.unsure': 'รอคุณดู — เหลือข้อที่ AI ไม่แน่ใจ (ไฟล์เปิดดูได้ด้านล่าง)',
+  'ns.needs.stall': 'แก้ 2 รอบแล้วคะแนนไม่ขึ้น — หยุดไว้ให้คุณดูงานล่าสุด',
+  'ns.needs.max-rounds': 'แก้ครบจำนวนรอบแล้ว — งานล่าสุดเปิดดูได้ด้านล่าง',
+  'ns.needs.time': 'ทำครบเวลาที่ตั้งไว้แล้ว — งานล่าสุดเปิดดูได้ด้านล่าง',
+  'ns.needs.no-builder': 'ไม่พบ Claude Code ในเครื่อง',
+  'ns.needs.rejected': 'คุณบอกว่ายังไม่ดี — สั่งต่อได้',
+  'ns.needs.ask': 'รอคุณอนุมัติแผน', 'ns.needs.questions': 'แผนมีคำถามที่ AI เดาคำตอบไม่ได้ — รอคุณตอบ', 'ns.needs.score': 'คะแนนแผนต่ำกว่าเกณฑ์ ({v}) — รอคุณดูแผน',
+  'ns.failed': 'หยุดเพราะเกิดข้อผิดพลาด', 'ns.stopped': 'หยุดแล้ว',
+  'ns.doneManual': 'งานปิดแล้ว', 'ns.manualRunning': 'กำลังทำขั้นวางแผน/ค้นคว้า',
+  'ns.manualBuilding': 'งานนี้ยังรอให้คุณกดเองทีละขั้น — กดปุ่มด้านขวาให้ระบบทำต่อเองจนเสร็จ',
+  'ns.notStarted': 'ยังไม่ได้เริ่ม — กดปุ่มด้านขวาให้ระบบทำเองทั้งหมด',
+  'ns.live.starting': 'เริ่มอ่าน brief.md และวางโครงงาน', 'ns.live.fixing': 'กำลังแก้ตามรายการ', 'ns.live.review': 'ตรวจไฟล์ตามเช็กลิสต์ + ด่านพิสูจน์งาน',
+  'ns.live.judge': 'ผู้ตรวจอาวุโสกำลังอ่านไฟล์', 'ns.live.review-existing': 'ตรวจงานที่มีอยู่แล้วก่อน (ไม่สร้างใหม่)',
+  'ns.noFilesYet': 'ยังไม่มีไฟล์ชิ้นงาน — จะขึ้นที่นี่ทันทีที่สร้างเสร็จ',
+  'ns.showInFolder': 'เปิดโฟลเดอร์',
+  'ns.tokens': 'Token ที่ใช้', 'ns.inOut': 'เข้า {in} · ออก {out}',
+  'ns.tokAi': 'AI', 'ns.tokCalls': 'ครั้ง', 'ns.tokIn': 'เข้า', 'ns.tokOut': 'ออก',
+  'ns.tokNote': 'ตัวเลข "เข้า" ของ Claude รวม cache (ส่วนใหญ่คิดราคาถูก/ไม่กินโควตาเต็ม) · AI ในเครื่องไม่เสียโควตา',
+  'ns.stop': 'หยุด', 'ns.more': 'สั่งแก้เพิ่ม', 'ns.retry': 'ให้ระบบลองต่ออีกรอบ', 'ns.go': 'ให้ระบบทำต่อเองจนเสร็จ',
+  'ns.elapsed': 'ทำมา {d}', 'ns.score': 'คะแนน {n}/100',
+  'ns.openFail': 'เปิดไฟล์ไม่ได้', 'ns.moreAsk': 'อยากให้แก้อะไรเพิ่ม (ระบบจะสั่งตัวสร้างงานแล้วตรวจซ้ำเอง)',
+  'ns.started': 'ส่งให้ระบบทำต่อเองแล้ว — ไม่ต้องกดอะไรอีก',
+  'ns.details': 'รายละเอียดผลตรวจและไฟล์ทั้งหมด',
+});
+Object.assign(window.I18N.en, {
+  'ns.secAgo': '{n}s ago', 'ns.minAgo': '{n} min ago', 'ns.hrAgo': '{n} h ago',
+  'ns.min': '{n} min', 'ns.hr': '{h} h {m} min',
+  'ns.queued': 'Queued — starting in a few seconds', 'ns.queuedN': 'Queued — {n} task(s) ahead',
+  'ns.q.off': 'Mission Control is off (turn it on in Mission Control)', 'ns.q.paused': 'Mission Control is paused — press Resume there',
+  'ns.q.limit': 'Claude quota is used up — resumes at {time}', 'ns.q.user-active': 'Waiting until you stop using the PC', 'ns.q.hours': 'Waiting for the scheduled hours', 'ns.q.wait': 'Queued',
+  'ns.s.planning': 'Planning', 'ns.s.researching': 'Researching and writing the brief', 'ns.s.building': 'Building the deliverable', 'ns.s.reviewing': 'Checking the work', 'ns.s.revising': 'Fixing review findings',
+  'ns.round': 'round {n}',
+  'ns.passed': 'Done — passed review {score}/100', 'ns.accepted': 'Accepted',
+  'ns.needsYou': 'Needs your decision — open the latest files below',
+  'ns.needs.unsure': 'Needs a look — only items the AI is unsure about remain',
+  'ns.needs.stall': 'Score did not improve for 2 rounds — stopped so you can check',
+  'ns.needs.max-rounds': 'Used all fix rounds — latest files below',
+  'ns.needs.time': 'Time limit reached — latest files below',
+  'ns.needs.no-builder': 'Claude Code was not found on this PC',
+  'ns.needs.rejected': 'You marked it as not good yet — send more instructions',
+  'ns.needs.ask': 'Waiting for you to approve the plan', 'ns.needs.questions': 'The plan has questions the AI could not guess', 'ns.needs.score': 'Plan score below the bar ({v}) — please review',
+  'ns.failed': 'Stopped on an error', 'ns.stopped': 'Stopped',
+  'ns.doneManual': 'Task closed', 'ns.manualRunning': 'Planning / researching',
+  'ns.manualBuilding': 'This task is waiting for you step by step — press the button to let the system finish it',
+  'ns.notStarted': 'Not started — press the button to let the system do everything',
+  'ns.live.starting': 'Reading brief.md and laying out the work', 'ns.live.fixing': 'Applying the fix list', 'ns.live.review': 'Checklist + proof gate',
+  'ns.live.judge': 'Senior reviewer is reading the files', 'ns.live.review-existing': 'Checking the existing work first (no rebuild)',
+  'ns.noFilesYet': 'No deliverable files yet — they appear here as soon as they exist',
+  'ns.showInFolder': 'Open folder',
+  'ns.tokens': 'Tokens used', 'ns.inOut': 'in {in} · out {out}',
+  'ns.tokAi': 'AI', 'ns.tokCalls': 'calls', 'ns.tokIn': 'in', 'ns.tokOut': 'out',
+  'ns.tokNote': 'Claude "in" includes cache reads (much cheaper) · local AI costs no quota',
+  'ns.stop': 'Stop', 'ns.more': 'Request changes', 'ns.retry': 'Let the system try again', 'ns.go': 'Let the system finish it',
+  'ns.elapsed': 'running {d}', 'ns.score': 'score {n}/100',
+  'ns.openFail': 'Could not open the file', 'ns.moreAsk': 'What should be changed? (the system instructs the builder and re-checks)',
+  'ns.started': 'Handed to the system — nothing else to press',
+  'ns.details': 'Review details and all files',
+});
+
+// หน้างานแบบดูอย่างเดียว — ระบบทำเองทุกขั้น (2026-11-25)
+Object.assign(window.I18N.th, {
+  'tk.stages': 'ขั้นตอนของงาน', 'tk.planning': 'AI กำลังอ่านโจทย์และไฟล์แนบเพื่อวางแผน',
+  'tk.more': 'รายละเอียดการทำงาน', 'tk.assumed': 'ข้อมูลที่ระบบสมมติแทนคุณ',
+  'ns.passedBest': 'เสร็จแล้ว — ส่งฉบับที่ดีที่สุด ({score}/100) จุดที่ยังไม่สมบูรณ์อยู่ใน DELIVERY.md',
+  'ns.handing': 'ระบบกำลังรับงานนี้ไปทำต่อเอง',
+  'ns.filesTitle': 'ชิ้นงาน',
+  'ns.hint': 'ระบบทำเองทุกขั้นจนได้ชิ้นงาน ไม่ต้องกดอะไร — ปิดหน้านี้ได้ งานยังเดินต่อ',
+  'ns.noFilesYet': 'ไฟล์จะขึ้นที่นี่ทันทีที่สร้างเสร็จ',
+  'ns.retry': 'ลองใหม่',
+});
+Object.assign(window.I18N.en, {
+  'tk.stages': 'Task stages', 'tk.planning': 'Reading the request and attachments to make a plan',
+  'tk.more': 'Work details', 'tk.assumed': 'Assumptions made for you',
+  'ns.passedBest': 'Done — best version delivered ({score}/100); open points are in DELIVERY.md',
+  'ns.handing': 'Handing this task to the system',
+  'ns.filesTitle': 'Deliverables',
+  'ns.hint': 'The system does every step until the work is done — nothing to press. You can leave this page.',
+  'ns.noFilesYet': 'Files appear here as soon as they are created',
+  'ns.retry': 'Try again',
+});
+Object.assign(window.I18N.th, {
+  'as.intro': 'บอกสิ่งที่อยากได้ครั้งเดียว ระบบจะวางแผน ค้นคว้า สร้าง ตรวจ และแก้เองจนได้ชิ้นงาน — คุณแค่รอเปิดไฟล์',
+  'as.analyze': 'เริ่มงาน', 'as.analyzing': 'กำลังวางแผน…',
+});
+Object.assign(window.I18N.en, {
+  'as.intro': 'Say what you want once. The system plans, researches, builds, checks and fixes on its own until the work is done — you only open the files.',
+  'as.analyze': 'Start', 'as.analyzing': 'Planning…',
+});
+
+// เลือกไฟล์ผลลัพธ์ก่อนเริ่มงาน + สลับ AI เมื่อ Claude หมดโควตา (2026-11-25)
+Object.assign(window.I18N.th, {
+  'op.title': 'อยากได้ไฟล์แบบไหนจากงานนี้', 'op.sub': 'ระบบจะสร้างเฉพาะไฟล์ที่เลือก — ประหยัด token และเวลา',
+  'op.ext.docx': 'DOCX', 'op.ext.pdf': 'PDF', 'op.ext.xlsx': 'XLSX', 'op.ext.pptx': 'PPTX', 'op.ext.html': 'HTML', 'op.ext.md': 'MD', 'op.ext.code': 'CODE',
+  'op.name.docx': 'Word', 'op.name.pdf': 'PDF', 'op.name.xlsx': 'Excel', 'op.name.pptx': 'PowerPoint', 'op.name.html': 'เว็บไซต์', 'op.name.md': 'Markdown', 'op.name.code': 'โค้ด / โปรแกรม',
+  'op.auto': 'ให้ AI เลือก', 'op.will': 'จะได้: {list}', 'op.willAuto': 'AI จะเลือกชนิดไฟล์ให้ตามงาน',
+  'op.back': 'แก้คำสั่ง', 'op.start': 'เริ่มทำงาน', 'op.ordered': 'ไฟล์ที่สั่ง: {list}',
+  'ns.switched': 'Claude หมดโควตา — ใช้ Gemini ทำต่อจนถึง {time}',
+});
+Object.assign(window.I18N.en, {
+  'op.title': 'Which files do you want from this task?', 'op.sub': 'Only the chosen files are made — saves tokens and time',
+  'op.ext.docx': 'DOCX', 'op.ext.pdf': 'PDF', 'op.ext.xlsx': 'XLSX', 'op.ext.pptx': 'PPTX', 'op.ext.html': 'HTML', 'op.ext.md': 'MD', 'op.ext.code': 'CODE',
+  'op.name.docx': 'Word', 'op.name.pdf': 'PDF', 'op.name.xlsx': 'Excel', 'op.name.pptx': 'PowerPoint', 'op.name.html': 'Website', 'op.name.md': 'Markdown', 'op.name.code': 'Code / program',
+  'op.auto': 'Let AI choose', 'op.will': 'You will get: {list}', 'op.willAuto': 'The AI picks the file types for the task',
+  'op.back': 'Edit request', 'op.start': 'Start', 'op.ordered': 'ordered: {list}',
+  'ns.switched': 'Claude quota used up — Gemini continues until {time}',
+});
+Object.assign(window.I18N.th, { 'tk.liveTitle': 'AI กำลังทำงาน', 'tk.liveHead': 'สิ่งที่ AI ทำในงานนี้ (อ่านอย่างเดียว — ระบบทำเอง ไม่ต้องพิมพ์อะไร)' });
+Object.assign(window.I18N.en, { 'tk.liveTitle': 'AI at work', 'tk.liveHead': 'What the AI is doing on this task (read-only — nothing to type)' });
+Object.assign(window.I18N.th, { 'tier.local': 'ระดับ: ง่ายมาก — AI ในเครื่อง', 'tier.simple': 'ระดับ: ง่าย — Gemini (บัญชี Pro)', 'tier.complex': 'ระดับ: ซับซ้อน — Claude Code' });
+Object.assign(window.I18N.en, { 'tier.local': 'Tier: trivial — local AI', 'tier.simple': 'Tier: simple — Gemini (Pro account)', 'tier.complex': 'Tier: complex — Claude Code' });
+Object.assign(window.I18N.th, { 'tier.t1': 'ระดับ 1: Gemini วางแผน · AI ในเครื่องเขียน · Claude ตรวจ', 'tier.t2': 'ระดับ 2: Claude วางแผน · Gemini ทำ · Claude ตรวจ', 'tier.t3': 'ระดับ 3: Claude ทำ · ChatGPT ให้ feedback · Claude ตรวจ' });
+Object.assign(window.I18N.en, { 'tier.t1': 'Tier 1: Gemini plans · local AI writes · Claude checks', 'tier.t2': 'Tier 2: Claude plans · Gemini builds · Claude checks', 'tier.t3': 'Tier 3: Claude builds · ChatGPT feedback · Claude checks' });
+Object.assign(window.I18N.th, { 'set.chatgpt': 'ChatGPT (บัญชี ChatGPT)', 'notFound.chatgpt': 'ไม่พบ — ติดตั้งแอป Codex/ChatGPT จาก Microsoft Store แล้วล็อกอินด้วยบัญชี ChatGPT', 'chatgptNote': 'ผ่าน Codex · ใช้โควตาแพ็กเกจ ChatGPT' });
+Object.assign(window.I18N.en, { 'set.chatgpt': 'ChatGPT (ChatGPT account)', 'notFound.chatgpt': 'Not found — install the Codex/ChatGPT app from the Microsoft Store and sign in with ChatGPT', 'chatgptNote': 'via Codex · uses your ChatGPT plan quota' });
+
+// ศูนย์คุมงาน: AI และโควตา + ระบบแบ่งงานอัตโนมัติ (2026-11-26)
+Object.assign(window.I18N.th, {
+  'q.title': 'AI และโควตา', 'q.loading': 'กำลังโหลด…', 'q.refresh': 'อัปเดต', 'q.refreshing': 'กำลังอัปเดต…',
+  'q.refreshHint': 'ขอตัวเลขโควตา Claude ล่าสุด (เรียก Claude Haiku สั้น ๆ 1 ครั้ง)',
+  'q.st.ok': 'พร้อม', 'q.st.off': 'ไม่พบ / ไม่ได้ล็อกอิน', 'q.st.limit': 'ติดลิมิต ถึง {time}',
+  'q.win.5h': 'โควตา 5 ชม.', 'q.win.week': 'โควตารายสัปดาห์', 'q.win.month': 'โควตา 30 วัน', 'q.win.min': 'โควตา {n} นาที', 'q.win.main': 'โควตา',
+  'q.resets': 'รีเซ็ต {time}', 'q.asof': 'ข้อมูลล่าสุด {time}', 'q.asofCodex': 'ข้อมูลจากแอป Codex ล่าสุด {time}', 'q.plan': 'แพ็กเกจ',
+  'q.noData': 'ยังไม่มีข้อมูล — กด อัปเดต หรือรอให้ระบบเรียกใช้ Claude ครั้งถัดไป',
+  'q.noCodexData': 'ยังไม่มีข้อมูลโควตา — เปิดใช้แอป Codex สักครั้งแล้วตัวเลขจะขึ้นที่นี่',
+  'q.useToday': 'วันนี้ใช้ {n} ครั้ง', 'q.limitToday': 'ติดลิมิต {n} ครั้ง', 'q.lastLimit': 'ติดลิมิตล่าสุด {time}',
+  'q.googleNote': 'Google ไม่เปิดให้ดูโควตาที่เหลือ — แสดงเฉพาะที่ VeloAgent ใช้เอง',
+  'q.local': 'AI ในเครื่อง (Ollama)', 'q.unlimited': 'ไม่จำกัด', 'q.writer': 'ตัวเขียน', 'q.loaded': 'อยู่ในการ์ดจอ:',
+  'q.role.claude': 'วางแผนงานระดับ 2–3 · สร้างงานระดับ 3 · ตรวจให้คะแนนทุกระดับ',
+  'q.role.chatgpt': 'ให้ feedback งานระดับ 3 · ตรวจแทน Claude เมื่อ Claude หมดโควตา',
+  'q.role.agy': 'สร้างงานระดับ 2 · สำรองเมื่อ Claude หมดโควตา (บัญชี Google AI Pro)',
+  'q.role.gemini': 'ค้นข้อมูลทุกระดับ · วางแผน/คุมงานระดับ 1 · สำรองของ Antigravity',
+  'q.role.local': 'ประเมินระดับงาน · เขียนเนื้อหางานระดับ 1 ทีละส่วน',
+  'tier.title': 'ระบบแบ่งงานอัตโนมัติ',
+  'tier.how': 'ประเมินระดับ: กฎตายตัว (ฟรี) → AI ในเครื่อง → Gemini → Claude ยืนยันงานยากมาก · ค้นข้อมูลใช้ Gemini เสมอ · งานไม่คืบขยับขึ้นระดับเอง',
+  'tier.name.t1': 'ง่าย–กลาง', 'tier.name.t2': 'ยาก', 'tier.name.t3': 'ยากมาก / ซับซ้อนมาก',
+  'tier.when.t1': 'จดหมาย ประกาศ บทความ สรุป ใบความรู้ ใบงาน แผนการสอน รายงานเชิงบรรยาย (Word/PDF ไม่เกิน ~15 หน้า)',
+  'tier.when.t2': 'วิเคราะห์ข้อมูลจริง/สถิติ/กราฟ รูปเล่มยาว สไลด์ Excel เว็บไซต์ทั่วไป สคริปต์ไฟล์เดียว',
+  'tier.when.t3': 'ระบบหลายส่วน (backend/ฐานข้อมูล/API) เฟิร์มแวร์หลายโมดูล แก้บั๊กโปรเจกต์เดิม เกม',
+  'tier.flow.t1': 'Gemini วางโครง หาข้อมูล คำนวณตัวเลข/เฉลย|AI ในเครื่องเขียนทีละส่วน (Gemini ตรวจทุกส่วน)|VeloAgent ประกอบเป็นไฟล์|Claude ตรวจ → Gemini วางแผนแก้ → AI ในเครื่องแก้ จนผ่าน',
+  'tier.flow.t2': 'Claude วางแผนและเขียน brief ละเอียด|Gemini (Antigravity) ลงมือทำ|Claude ตรวจ → Gemini แก้ จนผ่าน',
+  'tier.flow.t3': 'Claude วางแผน เขียน brief และลงมือทำ|ChatGPT ให้ feedback → Claude แก้ (สูงสุด 2 รอบ)|Claude ตรวจให้คะแนน จนผ่าน',
+  'tier.fail.title': 'ติดลิมิต → สลับตัวสำรองเอง (ทำต่อจนเสร็จภายในเวลาที่ตั้ง)',
+  'tier.fail.body': 'AI ในเครื่อง → Gemini · Antigravity → Gemini API → Claude · Claude สร้างงาน → Antigravity → Gemini API · Claude ตรวจ → ChatGPT → Gemini · ChatGPT → Gemini (เฉพาะตอนติดลิมิต)',
+  'tier.set.gpt': 'รุ่น ChatGPT', 'tier.set.writer': 'AI ในเครื่องที่ใช้เขียน', 'tier.notThai': 'เขียนไทยไม่ได้',
+  'tier.set.bar': 'เกณฑ์ผ่าน', 'tier.set.barNote': '{n}/100 (ตั้งได้ในกล่องด้านล่าง)',
+});
+Object.assign(window.I18N.en, {
+  'q.title': 'AI & quotas', 'q.loading': 'Loading…', 'q.refresh': 'Refresh', 'q.refreshing': 'Refreshing…',
+  'q.refreshHint': 'Fetch the latest Claude quota (one short Claude Haiku call)',
+  'q.st.ok': 'Ready', 'q.st.off': 'Not found / not signed in', 'q.st.limit': 'Limited until {time}',
+  'q.win.5h': '5-hour quota', 'q.win.week': 'Weekly quota', 'q.win.month': '30-day quota', 'q.win.min': '{n}-minute quota', 'q.win.main': 'Quota',
+  'q.resets': 'Resets {time}', 'q.asof': 'As of {time}', 'q.asofCodex': 'From the Codex app, {time}', 'q.plan': 'Plan',
+  'q.noData': 'No data yet — press Refresh or wait for the next Claude call',
+  'q.noCodexData': 'No quota data yet — use the Codex app once and it will show here',
+  'q.useToday': '{n} calls today', 'q.limitToday': '{n} limit hits', 'q.lastLimit': 'Last limit {time}',
+  'q.googleNote': 'Google does not expose remaining quota — showing VeloAgent own use only',
+  'q.local': 'Local AI (Ollama)', 'q.unlimited': 'Unlimited', 'q.writer': 'writer', 'q.loaded': 'In GPU memory:',
+  'q.role.claude': 'Plans tier 2–3 · builds tier 3 · scores every tier',
+  'q.role.chatgpt': 'Gives tier-3 feedback · reviews when Claude is out of quota',
+  'q.role.agy': 'Builds tier 2 · backup when Claude is out (Google AI Pro account)',
+  'q.role.gemini': 'Research for every tier · plans/controls tier 1 · backup for Antigravity',
+  'q.role.local': 'Classifies tasks · writes tier-1 content section by section',
+  'tier.title': 'Automatic task tiers',
+  'tier.how': 'Tiering: fixed rules (free) → local AI → Gemini → Claude confirms the hardest · research always uses Gemini · stuck work moves up a tier',
+  'tier.name.t1': 'Easy–medium', 'tier.name.t2': 'Hard', 'tier.name.t3': 'Very hard / complex',
+  'tier.when.t1': 'Letters, announcements, articles, summaries, worksheets, lesson plans, descriptive reports (Word/PDF up to ~15 pages)',
+  'tier.when.t2': 'Real data analysis/statistics/charts, long reports, slides, Excel, ordinary websites, single scripts',
+  'tier.when.t3': 'Multi-part systems (backend/database/API), multi-module firmware, fixing existing projects, games',
+  'tier.flow.t1': 'Gemini outlines, researches and computes numbers/answers|Local AI writes section by section (Gemini checks each)|VeloAgent assembles the files|Claude reviews → Gemini plans fixes → local AI fixes, until it passes',
+  'tier.flow.t2': 'Claude plans and writes a detailed brief|Gemini (Antigravity) builds|Claude reviews → Gemini fixes, until it passes',
+  'tier.flow.t3': 'Claude plans, writes the brief and builds|ChatGPT gives feedback → Claude fixes (up to 2 rounds)|Claude scores, until it passes',
+  'tier.fail.title': 'On a limit → switch to the backup automatically (keeps going until the time limit)',
+  'tier.fail.body': 'Local AI → Gemini · Antigravity → Gemini API → Claude · Claude builder → Antigravity → Gemini API · Claude reviewer → ChatGPT → Gemini · ChatGPT → Gemini (only on a limit)',
+  'tier.set.gpt': 'ChatGPT model', 'tier.set.writer': 'Local writing model', 'tier.notThai': 'cannot write Thai',
+  'tier.set.bar': 'Pass mark', 'tier.set.barNote': '{n}/100 (set it in the box below)',
+});
+Object.assign(window.I18N.th, { 'q.limited': 'ติดลิมิต', 'tier.mini': '3 ระดับ · สลับตัวสำรองอัตโนมัติ' });
+Object.assign(window.I18N.en, { 'q.limited': 'limited', 'tier.mini': '3 tiers · automatic failover' });
+Object.assign(window.I18N.th, { 'cd.cmd.sending': 'กำลังส่งเข้าคิว…' });
+Object.assign(window.I18N.en, { 'cd.cmd.sending': 'Adding to the queue…' });
+Object.assign(window.I18N.th, {
+  'br.wait': 'รอคิว — ยังไม่เริ่มทำ (ไม่ใช่ค้าง)', 'br.notRunning': 'ไม่มีใครกำลังทำงานนี้อยู่ — อาจค้าง (ระบบจะรับไปทำต่อเมื่อถึงคิว)',
+  'br.waiting': 'ทำงานอยู่ — รอคำตอบจาก {who} มา {n}', 'br.signal': 'ทำงานอยู่ — สัญญาณล่าสุดจาก {who} เมื่อ {n}ที่แล้ว',
+  'br.stall': 'ไม่มีความเคลื่อนไหว {n} นาที — อาจค้าง', 'br.overdue': '{who} เงียบเกิน {n} นาที — ค้าง (ระบบจะตัดแล้วลองใหม่เอง)',
+  'br.lost': 'ขาดการติดต่อกับระบบ {n} วิ — ไม่รู้สถานะ', 'br.secs': '{n} วิ', 'br.mins': '{n} นาที',
+});
+Object.assign(window.I18N.en, {
+  'br.wait': 'Queued — not started yet (not stuck)', 'br.notRunning': 'Nobody is running this task — may be stuck (it resumes when its turn comes)',
+  'br.waiting': 'Working — waiting on {who} for {n}', 'br.signal': 'Working — last signal from {who} {n} ago',
+  'br.stall': 'No activity for {n} min — may be stuck', 'br.overdue': '{who} silent for {n} min — stuck (the system will cut it and retry)',
+  'br.lost': 'Lost contact with the system for {n}s — status unknown', 'br.secs': '{n}s', 'br.mins': '{n} min',
+});
+Object.assign(window.I18N.th, { 'br.stale': 'กำลังตรวจสอบสถานะล่าสุด…', 'br.lost': 'ติดต่อระบบไม่ได้ {n} วิ — ไม่รู้สถานะ' });
+Object.assign(window.I18N.en, { 'br.stale': 'Checking the latest status…', 'br.lost': 'Cannot reach the system for {n}s — status unknown' });
+Object.assign(window.I18N.th, {
+  'cd.set.bg': 'เปิดเครื่องแล้วทำคิวงานต่อเบื้องหลัง (ไม่ต้องเปิดโปรแกรม)',
+  'cd.openRoot': 'เปิดโฟลเดอร์งาน (D:)',
+  'set.computer': 'โหมดควบคุมคอมพิวเตอร์และปลั๊กอิน',
+  'set.computerOn': 'เปิดโหมดควบคุมคอมพิวเตอร์เต็มรูปแบบ (เปิดแอป / SPSS / เบราว์เซอร์ / ดูจอ)',
+  'set.computerPlugins': 'เชื่อมต่อปลั๊กอิน / MCP ที่มีในเครื่อง (เช่น Canva, GitHub, Playwright)',
+  'set.computerTest': 'ทดสอบระบบควบคุมเครื่อง',
+  'set.computerHelp': 'เมื่อเปิด AI จะสามารถเปิดแอปในเครื่องทุกตัว เปิดเบราว์เซอร์ที่ใช้บัญชีที่คุณล็อกอินไว้ (เช่น Canva, GitHub) จับภาพหน้าจอ และคลิก/พิมพ์บนหน้าจอได้อัตโนมัติ',
+  'set.computerApps': 'แอปในเครื่อง',
+  'set.computerWin': 'หน้าต่างเปิดอยู่',
+  'set.computerMcp': 'ปลั๊กอิน MCP',
+  'ns.q.offline': 'รออินเทอร์เน็ต — ต่อได้เมื่อไรจะเริ่มเอง', 'ns.q.hot': 'พักไว้ก่อน — เครื่องร้อนเกิน รอให้เย็นลงแล้วทำต่อเอง',
+  'ns.q.images': 'รอโควตาสร้างภาพของ Antigravity — จะสร้างภาพต่อเองเวลา {time}',
+  'q.yield': 'หลบให้โปรแกรมอื่น ({why}) — ใช้ AI บนคลาวด์แทนชั่วคราว', 'q.hot': 'เครื่องร้อน ({why}) — พักคิวงาน',
+});
+Object.assign(window.I18N.en, {
+  'cd.set.bg': 'Continue the queue in the background after Windows starts (no window needed)',
+  'cd.openRoot': 'Open workspaces (D:)',
+  'set.computer': 'Computer Control & Plugins',
+  'set.computerOn': 'Enable full computer control mode (apps / SPSS / browser / GUI)',
+  'set.computerPlugins': 'Connect local plugins / MCP servers (e.g. Canva, GitHub, Playwright)',
+  'set.computerTest': 'Test computer control',
+  'set.computerHelp': 'When enabled, AI can launch any installed desktop app, open your logged-in browser (e.g. Canva, GitHub), capture screenshots, and click/type on GUI.',
+  'set.computerApps': 'Installed apps',
+  'set.computerWin': 'Open windows',
+  'set.computerMcp': 'MCP plugins',
+  'ns.q.offline': 'Waiting for the internet — starts on its own once connected', 'ns.q.hot': 'Paused — the PC is too hot; resumes when it cools down',
+  'ns.q.images': 'Waiting for Antigravity image quota — continues at {time}',
+  'q.yield': 'Yielding to other programs ({why}) — using cloud AI for now', 'q.hot': 'PC is hot ({why}) — queue paused',
+});

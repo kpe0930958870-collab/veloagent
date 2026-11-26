@@ -31,8 +31,51 @@ function scanStartMenu() {
   return out.filter(a => (seen.has(a.name.toLowerCase()) ? false : seen.add(a.name.toLowerCase()))).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function expandEnv(str) {
+  if (!str || typeof str !== 'string') return '';
+  return str.replace(/%([^%]+)%/g, (_, k) => process.env[k] || '').replace(/^["']|["']$/g, '').trim();
+}
+
+function resolveAppPath(p) {
+  if (!p || typeof p !== 'string') return p;
+  if (/\.lnk$/i.test(p)) {
+    try {
+      const s = shell.readShortcutLink(p);
+      const target = expandEnv(s.target);
+      if (target && fs.existsSync(target)) return target;
+      if (s.icon) {
+        const iconPath = expandEnv(s.icon.replace(/,\s*-?\d+$/, ''));
+        if (iconPath && fs.existsSync(iconPath)) return iconPath;
+      }
+    } catch { /* ignore */ }
+  }
+  return p;
+}
+
+const ICON_CACHE = new Map();
+
 async function iconOf(p) {
-  try { return (await app.getFileIcon(p, { size: 'large' })).toDataURL(); } catch { return ''; }
+  if (!p || typeof p !== 'string') return '';
+  if (ICON_CACHE.has(p)) return ICON_CACHE.get(p);
+  try {
+    const resolved = resolveAppPath(p);
+    let icon = await app.getFileIcon(resolved, { size: 'large' });
+    if ((!icon || icon.isEmpty()) && resolved !== p) {
+      icon = await app.getFileIcon(p, { size: 'large' });
+    }
+    const dataUrl = icon && !icon.isEmpty() ? icon.toDataURL() : '';
+    if (dataUrl) ICON_CACHE.set(p, dataUrl);
+    return dataUrl;
+  } catch {
+    try {
+      const fallback = await app.getFileIcon(p, { size: 'large' });
+      const dataUrl = fallback && !fallback.isEmpty() ? fallback.toDataURL() : '';
+      if (dataUrl) ICON_CACHE.set(p, dataUrl);
+      return dataUrl;
+    } catch {
+      return '';
+    }
+  }
 }
 
 // เปิดแอปในตัว: ถ้าเปิดอยู่แล้ว → ขยายเต็มจอ+ดึงขึ้นมา / ยังไม่เปิด → สั่งเปิดแล้วรอหน้าต่าง
@@ -58,7 +101,10 @@ async function launchBuiltin(key, folder, kickoff) {
 }
 
 async function launchCustom(tool) {
-  const exeName = /\.exe$/i.test(tool.path) ? path.basename(tool.path) : '';
+  const target = resolveAppPath(tool.path);
+  const exeName = /\.exe$/i.test(target)
+    ? path.basename(target)
+    : (/\.exe$/i.test(tool.path) ? path.basename(tool.path) : '');
   const existing = findWindowByName(tool.name, exeName);
   if (existing) { await maximizeFocus(existing.hwnd); return { ok: true, fresh: false }; }
   const err = await shell.openPath(tool.path);

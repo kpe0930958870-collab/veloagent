@@ -78,6 +78,96 @@ function ask(message, value = '') {
   });
 }
 
+// กล่องสั่งงาน/สั่งแก้งานแบบพิมพ์ยาว + แนบไฟล์ (รูปภาพ, PDF, Word, Excel, โค้ด) + ถ่ายภาพหน้าจอ
+function askWithFiles(message, value = '') {
+  return new Promise(resolve => {
+    const atts = [];
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-wrap';
+    wrap.innerHTML = `<div class="modal modal-wide">
+      <div class="modal-msg"></div>
+      <div class="composer-box ask-box">
+        <div class="attach-list hidden"></div>
+        <textarea class="ask-textarea" rows="6"></textarea>
+        <div class="composer-row ask-tools">
+          <button type="button" class="icon-btn attach-btn m-attach" title="${esc(t('attachHint'))}">${svgIcon('paperclip')}</button>
+          <button type="button" class="icon-btn attach-btn m-cap" title="${esc(t('capHint'))}">${svgIcon('capture')}</button>
+          <input type="file" multiple class="hidden m-file" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.tsx,.jsx,.sql,.log,.ini,.toml,.xml,.yaml,.yml,.pdf,.docx,.doc,.xlsx,.xls,.xlsm,.ods">
+          <span class="hint">Ctrl+Enter ส่ง · Shift+Enter ขึ้นบรรทัดใหม่ · ลากวางหรือ Ctrl+V แนบไฟล์ได้</span>
+        </div>
+      </div>
+      <div class="modal-acts"><button class="ghost m-cancel"></button><button class="primary m-ok"></button></div>
+    </div>`;
+    wrap.querySelector('.modal-msg').textContent = message;
+    wrap.querySelector('.m-cancel').textContent = S.lang === 'en' ? 'Cancel' : 'ยกเลิก';
+    wrap.querySelector('.m-ok').textContent = S.lang === 'en' ? 'Send' : 'ส่งคำสั่ง';
+
+    const box = wrap.querySelector('.ask-box');
+    const listEl = wrap.querySelector('.attach-list');
+    const ta = wrap.querySelector('.ask-textarea');
+    const fileIn = wrap.querySelector('.m-file');
+    ta.value = value ?? '';
+    ta.placeholder = S.lang === 'en' ? 'Describe changes in detail...' : 'พิมพ์รายละเอียดที่ต้องการให้แก้ไขหรือทำต่อ (พิมพ์ยาวๆ ได้เลย)...';
+
+    const renderList = () => {
+      if (!atts.length) { listEl.innerHTML = ''; listEl.classList.add('hidden'); return; }
+      listEl.classList.remove('hidden');
+      listEl.innerHTML = renderAttachItems(atts);
+    };
+    const addFiles = async files => {
+      for (const f of files) {
+        const item = await parseFileAttachment(f);
+        if (item) atts.push(item);
+      }
+      renderList();
+    };
+
+    document.body.appendChild(wrap);
+    document.body.classList.add('modal-open');
+    if (typeof wsLayout === 'function') wsLayout();
+
+    const done = res => {
+      wrap.remove();
+      document.body.classList.remove('modal-open');
+      if (typeof wsLayout === 'function') wsLayout();
+      resolve(res);
+    };
+    const submit = () => {
+      const text = ta.value.trim();
+      if (!text && !atts.length) { ta.focus(); return; }
+      done({ text, attachments: [...atts] });
+    };
+
+    wrap.querySelector('.m-attach').onclick = () => fileIn.click();
+    wrap.querySelector('.m-cap').onclick = () => captureScreenTo(atts, renderList);
+    fileIn.onchange = e => { if (e.target.files?.length) addFiles(e.target.files); e.target.value = ''; };
+    listEl.onclick = e => {
+      const btn = e.target.closest('[data-att-del]');
+      if (btn) { atts.splice(+btn.dataset.attDel, 1); renderList(); }
+    };
+    box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('drag-over'); });
+    box.addEventListener('dragleave', e => { e.preventDefault(); box.classList.remove('drag-over'); });
+    box.addEventListener('drop', e => {
+      e.preventDefault(); box.classList.remove('drag-over');
+      if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
+    });
+    ta.addEventListener('paste', e => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files = [];
+      for (const it of items) { if (it.kind === 'file') { const f = it.getAsFile(); if (f) files.push(f); } }
+      if (files.length) { e.preventDefault(); addFiles(files); }
+    });
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.ctrlKey && !e.isComposing) { e.preventDefault(); submit(); }
+      if (e.key === 'Escape') done(null);
+    });
+    wrap.querySelector('.m-ok').onclick = submit;
+    wrap.querySelector('.m-cancel').onclick = () => done(null);
+    setTimeout(() => ta.focus(), 0);
+  });
+}
+
 function toast(msg, err = false) {
   const el = $('#toast');
   el.textContent = msg;
@@ -356,6 +446,7 @@ function updateTokenMeter() {
   else if (conn === 'claude-cli') limit = 200_000;
   else if (conn === 'ollama') limit = 8_192;
   else if (conn === 'agy') limit = 200_000;
+  else if (conn === 'chatgpt') limit = 200_000;
 
   const lastAss = msgs.filter(m => m.role === 'assistant').at(-1);
   let used = 0;
@@ -455,45 +546,87 @@ function readFileAsBase64(file) {
   });
 }
 
-// ---------------- อ่านเนื้อหาและตารางจากไฟล์ Word (.docx) ----------------
-async function readDocxText(file) {
-  const buf = await file.arrayBuffer();
+// ---------------- ตัวช่วยแตกไฟล์ ZIP (ใช้ร่วมกันทั้ง Word .docx และ Excel .xlsx/.ods) ----------------
+async function unzipEntries(buf) {
   const view = new DataView(buf);
-  let pos = 0;
-  let xmlStr = null;
+  const bytes = new Uint8Array(buf);
+  const dec = new TextDecoder('utf-8');
+  const entries = new Map();
 
-  while (pos + 30 <= buf.byteLength) {
-    const sig = view.getUint32(pos, true);
-    if (sig !== 0x04034b50) break;
-    const compMethod = view.getUint16(pos + 8, true);
-    const compSize = view.getUint32(pos + 18, true);
-    const fnLen = view.getUint16(pos + 26, true);
-    const extraLen = view.getUint16(pos + 28, true);
-    const fnBytes = new Uint8Array(buf, pos + 30, fnLen);
-    const filename = new TextDecoder('utf-8').decode(fnBytes);
-    const dataOffset = pos + 30 + fnLen + extraLen;
-
-    if (filename === 'word/document.xml') {
-      const compData = new Uint8Array(buf, dataOffset, compSize);
-      if (compMethod === 8) {
-        try {
-          const ds = new DecompressionStream('deflate-raw');
-          const writer = ds.writable.getWriter();
-          writer.write(compData);
-          writer.close();
-          const uncompBuf = await new Response(ds.readable).arrayBuffer();
-          xmlStr = new TextDecoder('utf-8').decode(uncompBuf);
-        } catch (e) {
-          console.error('docx deflate error', e);
-        }
-      } else if (compMethod === 0) {
-        xmlStr = new TextDecoder('utf-8').decode(compData);
-      }
-      break;
-    }
-    pos = dataOffset + compSize;
+  // ค้นหา End of Central Directory (0x06054b50) จากท้ายไฟล์
+  let eocdPos = -1;
+  const minPos = Math.max(0, buf.byteLength - 65557);
+  for (let i = buf.byteLength - 22; i >= minPos; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocdPos = i; break; }
   }
 
+  const decompress = async (compData, compMethod) => {
+    if (compMethod === 0) return compData;
+    if (compMethod === 8) {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(compData);
+      writer.close();
+      return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    }
+    throw new Error(`ไม่รองรับวิธีบีบอัด ZIP (${compMethod})`);
+  };
+
+  if (eocdPos >= 0) {
+    const total = view.getUint16(eocdPos + 10, true);
+    let cdPos = view.getUint32(eocdPos + 16, true);
+    for (let i = 0; i < total && cdPos + 46 <= buf.byteLength; i++) {
+      if (view.getUint32(cdPos, true) !== 0x02014b50) break;
+      const compMethod = view.getUint16(cdPos + 10, true);
+      const compSize = view.getUint32(cdPos + 20, true);
+      const fnLen = view.getUint16(cdPos + 28, true);
+      const extraLen = view.getUint16(cdPos + 30, true);
+      const commentLen = view.getUint16(cdPos + 32, true);
+      const localOffset = view.getUint32(cdPos + 42, true);
+      const name = dec.decode(bytes.subarray(cdPos + 46, cdPos + 46 + fnLen)).replace(/\\/g, '/');
+      cdPos += 46 + fnLen + extraLen + commentLen;
+
+      if (localOffset + 30 <= buf.byteLength && view.getUint32(localOffset, true) === 0x04034b50) {
+        const lFnLen = view.getUint16(localOffset + 26, true);
+        const lExtraLen = view.getUint16(localOffset + 28, true);
+        const dataOffset = localOffset + 30 + lFnLen + lExtraLen;
+        if (dataOffset + compSize <= buf.byteLength && !name.endsWith('/')) {
+          entries.set(name, { compMethod, data: bytes.subarray(dataOffset, dataOffset + compSize), decompress });
+        }
+      }
+    }
+  } else {
+    // Fallback: อ่าน Local File Headers ตามลำดับ
+    let pos = 0;
+    while (pos + 30 <= buf.byteLength && view.getUint32(pos, true) === 0x04034b50) {
+      const compMethod = view.getUint16(pos + 8, true);
+      const compSize = view.getUint32(pos + 18, true);
+      const fnLen = view.getUint16(pos + 26, true);
+      const extraLen = view.getUint16(pos + 28, true);
+      const name = dec.decode(bytes.subarray(pos + 30, pos + 30 + fnLen)).replace(/\\/g, '/');
+      const dataOffset = pos + 30 + fnLen + extraLen;
+      if (dataOffset + compSize <= buf.byteLength && !name.endsWith('/')) {
+        entries.set(name, { compMethod, data: bytes.subarray(dataOffset, dataOffset + compSize), decompress });
+      }
+      pos = dataOffset + compSize;
+    }
+  }
+
+  return {
+    has: name => entries.has(name),
+    async text(name) {
+      const e = entries.get(name);
+      if (!e) return null;
+      return dec.decode(await e.decompress(e.data, e.compMethod));
+    },
+    keys: () => Array.from(entries.keys()),
+  };
+}
+
+// ---------------- อ่านเนื้อหาและตารางจากไฟล์ Word (.docx) ----------------
+async function readDocxText(file) {
+  const zip = await unzipEntries(await file.arrayBuffer());
+  const xmlStr = await zip.text('word/document.xml');
   if (!xmlStr) throw new Error('ไม่พบเนื้อหาในไฟล์ docx');
 
   const parser = new DOMParser();
@@ -535,6 +668,201 @@ async function readDocxText(file) {
   }
 
   return lines.join('\n\n');
+}
+
+// ---------------- อ่านเนื้อหาและตารางจากไฟล์ Excel (.xlsx / .xlsm / .ods) ----------------
+function excelColToIndex(ref) {
+  const m = String(ref || '').match(/^([A-Z]+)/i);
+  if (!m) return -1;
+  let idx = 0;
+  const col = m[1].toUpperCase();
+  for (let i = 0; i < col.length; i++) idx = idx * 26 + (col.charCodeAt(i) - 64);
+  return idx - 1;
+}
+
+function formatExcelDate(serial) {
+  if (!Number.isFinite(serial) || serial < 1 || serial > 2958465) return String(serial);
+  // Excel epoch: 1899-12-30 (ชดเชย leap year bug ปี 1900 ของ Excel)
+  const ms = Math.round((serial - 25569) * 86400 * 1000);
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return String(serial);
+  const iso = d.toISOString();
+  return serial % 1 === 0 ? iso.slice(0, 10) : iso.slice(0, 16).replace('T', ' ');
+}
+
+function cleanExcelCell(val) {
+  return String(val ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
+}
+
+function sheetRowsToMarkdown(rows, maxRows = 2000) {
+  if (!rows.length) return '_(ชีตว่าง ไม่มีข้อมูล)_';
+  const maxCols = Math.min(50, Math.max(1, ...rows.map(r => r.length)));
+  const clipped = rows.slice(0, maxRows);
+  const lines = [];
+  clipped.forEach((r, idx) => {
+    const padded = Array.from({ length: maxCols }, (_, c) => cleanExcelCell(r[c] ?? ''));
+    lines.push('| ' + padded.join(' | ') + ' |');
+    if (idx === 0) lines.push('| ' + padded.map(() => '---').join(' | ') + ' |');
+  });
+  if (rows.length > maxRows) lines.push(`\n_(ตัดแสดง ${maxRows} แถวแรก จากทั้งหมด ${rows.length} แถว — ไฟล์ต้นฉบับถูกแนบไว้ในระบบแล้ว)_`);
+  return lines.join('\n');
+}
+
+async function readXlsxText(file) {
+  const zip = await unzipEntries(await file.arrayBuffer());
+  const parser = new DOMParser();
+
+  // 1) อ่าน sharedStrings (ถ้ามี)
+  const shared = [];
+  const ssXml = await zip.text('xl/sharedStrings.xml');
+  if (ssXml) {
+    const doc = parser.parseFromString(ssXml, 'application/xml');
+    for (const si of doc.getElementsByTagName('si')) {
+      const ts = si.getElementsByTagName('t');
+      let txt = '';
+      for (const t of ts) txt += t.textContent || '';
+      shared.push(txt);
+    }
+  }
+
+  // 2) อ่าน styles.xml เพื่อดูว่า style index ไหนเป็นวันที่
+  const dateStyleIdx = new Set();
+  const stXml = await zip.text('xl/styles.xml');
+  if (stXml) {
+    const doc = parser.parseFromString(stXml, 'application/xml');
+    const customDateIds = new Set();
+    for (const nf of doc.getElementsByTagName('numFmt')) {
+      const id = Number(nf.getAttribute('numFmtId'));
+      const code = (nf.getAttribute('formatCode') || '').toLowerCase();
+      if (/[ymd]/.test(code.replace(/\[[^\]]*\]/g, '')) && !/^[#0.,]+$/.test(code)) customDateIds.add(id);
+    }
+    const cellXfs = doc.getElementsByTagName('cellXfs')[0];
+    if (cellXfs) {
+      const xfs = cellXfs.getElementsByTagName('xf');
+      for (let i = 0; i < xfs.length; i++) {
+        const nid = Number(xfs[i].getAttribute('numFmtId') || 0);
+        if ((nid >= 14 && nid <= 22) || (nid >= 45 && nid <= 47) || customDateIds.has(nid)) {
+          dateStyleIdx.add(i);
+        }
+      }
+    }
+  }
+
+  // 3) จับคู่ชื่อชีต -> path ของไฟล์ worksheet
+  const sheets = [];
+  const wbXml = await zip.text('xl/workbook.xml');
+  const relsXml = await zip.text('xl/_rels/workbook.xml.rels');
+  if (wbXml) {
+    const relMap = new Map();
+    if (relsXml) {
+      const rDoc = parser.parseFromString(relsXml, 'application/xml');
+      for (const rel of rDoc.getElementsByTagName('Relationship')) {
+        const id = rel.getAttribute('Id');
+        let target = rel.getAttribute('Target') || '';
+        target = target.replace(/^\/+/, '');
+        if (!target.startsWith('xl/')) target = 'xl/' + target;
+        relMap.set(id, target);
+      }
+    }
+    const wbDoc = parser.parseFromString(wbXml, 'application/xml');
+    const sheetEls = wbDoc.getElementsByTagName('sheet');
+    for (let i = 0; i < sheetEls.length; i++) {
+      const el = sheetEls[i];
+      const name = el.getAttribute('name') || `Sheet${i + 1}`;
+      const rId = el.getAttribute('r:id') || el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+      const target = (rId && relMap.get(rId)) || `xl/worksheets/sheet${i + 1}.xml`;
+      sheets.push({ name, path: target });
+    }
+  } else {
+    for (const k of zip.keys().filter(k => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).sort()) {
+      sheets.push({ name: k.split('/').pop().replace(/\.xml$/i, ''), path: k });
+    }
+  }
+
+  if (!sheets.length) throw new Error('ไม่พบชีตข้อมูลในไฟล์ Excel');
+
+  const out = [];
+  let totalChars = 0;
+  for (const sh of sheets) {
+    const shXml = await zip.text(sh.path);
+    if (!shXml) continue;
+    const doc = parser.parseFromString(shXml, 'application/xml');
+    const rowEls = doc.getElementsByTagName('row');
+    const rows = [];
+    for (const rowEl of rowEls) {
+      const rowArr = [];
+      const cells = rowEl.getElementsByTagName('c');
+      let fallbackCol = 0;
+      for (const c of cells) {
+        const ref = c.getAttribute('r');
+        const colIdx = ref ? excelColToIndex(ref) : fallbackCol;
+        fallbackCol = Math.max(fallbackCol, colIdx) + 1;
+        if (colIdx < 0 || colIdx > 100) continue;
+
+        const t = c.getAttribute('t') || '';
+        const sIdx = Number(c.getAttribute('s') || -1);
+        let val = '';
+        if (t === 's') {
+          const vEl = c.getElementsByTagName('v')[0];
+          const idx = vEl ? Number(vEl.textContent) : -1;
+          val = shared[idx] ?? '';
+        } else if (t === 'inlineStr') {
+          const ts = c.getElementsByTagName('t');
+          for (const tn of ts) val += tn.textContent || '';
+        } else if (t === 'b') {
+          const vEl = c.getElementsByTagName('v')[0];
+          val = vEl?.textContent === '1' ? 'TRUE' : 'FALSE';
+        } else {
+          const vEl = c.getElementsByTagName('v')[0];
+          const raw = vEl?.textContent ?? '';
+          if (t === '' && raw !== '' && dateStyleIdx.has(sIdx)) {
+            val = formatExcelDate(Number(raw));
+          } else {
+            val = raw;
+          }
+        }
+        rowArr[colIdx] = val;
+      }
+      if (rowArr.some(v => v !== undefined && String(v).trim() !== '')) rows.push(rowArr);
+    }
+    const section = `## Sheet: ${sh.name}\n${sheetRowsToMarkdown(rows)}`;
+    out.push(section);
+    totalChars += section.length;
+    if (totalChars > 80000) {
+      out.push('_(ข้อมูลมีขนาดใหญ่มาก — ตัดแสดงบางส่วน โปรดอ่านจากไฟล์ต้นฉบับใน Workspace เพิ่มเติม)_');
+      break;
+    }
+  }
+  if (!out.length) throw new Error('ไม่พบข้อมูลในชีตของไฟล์ Excel');
+  return out.join('\n\n');
+}
+
+async function readOdsText(file) {
+  const zip = await unzipEntries(await file.arrayBuffer());
+  const xmlStr = await zip.text('content.xml');
+  if (!xmlStr) throw new Error('ไม่พบเนื้อหาในไฟล์ ODS');
+  const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+  const tables = doc.getElementsByTagNameNS('*', 'table');
+  const out = [];
+  for (let i = 0; i < tables.length; i++) {
+    const tbl = tables[i];
+    const name = tbl.getAttribute('table:name') || `Sheet${i + 1}`;
+    const rows = [];
+    for (const tr of tbl.getElementsByTagNameNS('*', 'table-row')) {
+      const rowArr = [];
+      for (const tc of tr.getElementsByTagNameNS('*', 'table-cell')) {
+        const rep = Math.min(20, Number(tc.getAttribute('table:number-columns-repeated') || 1));
+        const ps = tc.getElementsByTagNameNS('*', 'p');
+        const txt = Array.from(ps).map(p => p.textContent || '').join(' ').trim();
+        for (let r = 0; r < rep; r++) rowArr.push(txt);
+      }
+      while (rowArr.length && !rowArr[rowArr.length - 1]) rowArr.pop();
+      if (rowArr.length) rows.push(rowArr);
+    }
+    if (rows.length) out.push(`## Sheet: ${name}\n${sheetRowsToMarkdown(rows)}`);
+  }
+  if (!out.length) throw new Error('ไม่พบข้อมูลในไฟล์ ODS');
+  return out.join('\n\n').slice(0, 80000);
 }
 
 // ---------------- เครื่องมือสร้างไฟล์ Word (.docx) ที่นำไปแก้ไขได้ ----------------
@@ -815,8 +1143,13 @@ async function exportDocx(text, title) {
 }
 
 async function parseFileAttachment(file) {
-  const isDocx = file.name.toLowerCase().endsWith('.docx') || file.type.includes('wordprocessingml');
-  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  const lower = file.name.toLowerCase();
+  const isDocx = lower.endsWith('.docx') || file.type.includes('wordprocessingml');
+  const isXlsx = lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || file.type.includes('spreadsheetml');
+  const isOds = lower.endsWith('.ods') || file.type.includes('opendocument.spreadsheet');
+  const isLegacyXls = lower.endsWith('.xls') || file.type === 'application/vnd.ms-excel';
+  const isExcel = isXlsx || isOds || isLegacyXls;
+  const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
   if (file.type && file.type.startsWith('image/')) {
     try {
       const { data, preview } = await processImage(file);
@@ -846,6 +1179,33 @@ async function parseFileAttachment(file) {
       };
     } catch (e) {
       toast('ไม่สามารถอ่านไฟล์ Word ได้: ' + (e.message || ''), true);
+      return null;
+    }
+  } else if (isExcel) {
+    try {
+      if (file.size > 25 * 1024 * 1024) {
+        toast('ไฟล์ Excel มีขนาดเกิน 25MB', true);
+        return null;
+      }
+      const data = await readFileAsBase64(file);
+      let excelText = '';
+      if (isXlsx) excelText = await readXlsxText(file);
+      else if (isOds) excelText = await readOdsText(file);
+      else {
+        const res = await api('/api/parse-excel', { method: 'POST', body: { name: file.name, data } });
+        if (!res.ok || !res.text) throw new Error(res.error || 'ไม่สามารถแปลงไฟล์ .xls ได้ (ลองบันทึกเป็น .xlsx)');
+        excelText = res.text;
+      }
+      return {
+        name: file.name,
+        type: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        size: file.size,
+        text: excelText,
+        data,
+        isExcel: true,
+      };
+    } catch (e) {
+      toast('ไม่สามารถอ่านไฟล์ Excel ได้: ' + (e.message || ''), true);
       return null;
     }
   } else if (isPdf) {
@@ -911,6 +1271,15 @@ function renderAttachItems(attachments) {
         <button class="att-del" data-att-del="${i}" title="${t('delete')}">✕</button>
       </div>`;
     }
+    if (a.isExcel) {
+      const badge = /\.xls$/i.test(a.name || '') ? 'XLS' : 'XLSX';
+      return `<div class="att-item" title="${esc(a.name)}">
+        <span class="att-icon att-kind">${badge}</span>
+        <span class="att-name">${esc(a.name)}</span>
+        <span class="att-size">${fmtN(a.size)}B</span>
+        <button class="att-del" data-att-del="${i}" title="${t('delete')}">✕</button>
+      </div>`;
+    }
     if (a.isPdf) {
       return `<div class="att-item" title="${esc(a.name)}">
         <span class="att-icon att-kind">PDF</span>
@@ -965,6 +1334,10 @@ function msgEl(m, idx) {
       }
       if (a.isWord || a.type?.includes('word')) {
         return `<div class="msg-att-file"><span class="att-icon att-kind">DOCX</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+      }
+      if (a.isExcel || /\.(xlsx?|xlsm|ods)$/i.test(a.name || '')) {
+        const badge = /\.xls$/i.test(a.name || '') ? 'XLS' : 'XLSX';
+        return `<div class="msg-att-file"><span class="att-icon att-kind">${badge}</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
       }
       if (a.isPdf || a.type === 'application/pdf') {
         return `<div class="msg-att-file"><span class="att-icon att-kind">PDF</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
@@ -1379,12 +1752,26 @@ function renderSettings() {
   $('#replyLang').value = S.st.settings.replyLang || 'auto';
   $('#researchVia').value = S.st.settings.researchVia || 'gemini-app';
   $('#stClaude').innerHTML = c.claudeCli ? `<span class="ok">${t('found')}</span> <small class="muted">${esc(c.claudeCli)}</small>` : `<span class="bad">${t('notFound.claude')}</span>`;
+  $('#stChatgpt').innerHTML = c.chatgpt ? `<span class="ok">${t('found')}</span> <small class="muted">${esc(c.chatgpt)} · ${t('chatgptNote')}</small>` : `<span class="bad">${t('notFound.chatgpt')}</span>`;
   $('#stAgy').innerHTML = c.agy ? `<span class="ok">${t('found')}</span> <small class="muted">${esc(c.agy)} · ${t('agyCost')}</small>` : `<span class="bad">${t('notFound.agy')}</span>`;
   $('#geminiKey').value = '';
   $('#geminiKey').placeholder = c.geminiKey ? t('keySaved', { k: c.geminiKey }) : 'AIza…';
   $('#delGeminiKey').classList.toggle('hidden', !c.geminiKey);
   $('#failover').checked = S.st.settings.failover;
   $('#cooldown').value = S.st.settings.cooldownMinutes;
+  if ($('#computerControl')) $('#computerControl').checked = Boolean(S.st.settings.computerControl);
+  if ($('#computerPlugins')) $('#computerPlugins').checked = S.st.settings.computerPlugins !== false;
+  if ($('#computerStatus')) {
+    api('/api/computer/status').then(cs => {
+      const parts = [
+        `${t('set.computerApps')}: ${cs.appCount}`,
+        cs.spss ? 'SPSS ✓' : 'SPSS —',
+        `${t('set.computerWin')}: ${cs.windows}`,
+        `${t('set.computerMcp')}: ${cs.plugins.length ? cs.plugins.join(', ') : '—'}`,
+      ];
+      $('#computerStatus').textContent = parts.join(' · ');
+    }).catch(() => {});
+  }
   const st = S.st.storage;
   $('#stStorage').innerHTML = st.kind === 'drive'
     ? `<b>${t('storage.drive')}</b>${HEALTH_BAD.has(st.health?.state) ? `<span class="bad">${esc(st.health.notice || st.health.message)}</span>` : `<span class="ok">${t('storage.driveOk')}</span>`}<small class="muted">${esc(healthLine(st.health))}${st.health?.outbox ? ` · คิว: ${esc(st.health.outboxDir)}` : ''}</small>`
@@ -1436,6 +1823,18 @@ const saveSetting = body => api('/api/settings', { method: 'POST', body }).then(
 $('#defaultModel').onchange = e => saveSetting({ defaultModel: e.target.value });
 $('#failover').onchange = e => saveSetting({ failover: e.target.checked });
 $('#cooldown').onchange = e => saveSetting({ cooldownMinutes: Math.max(1, +e.target.value || 15) });
+$('#computerControl') && ($('#computerControl').onchange = e => saveSetting({ computerControl: e.target.checked }));
+$('#computerPlugins') && ($('#computerPlugins').onchange = e => saveSetting({ computerPlugins: e.target.checked }));
+$('#testComputerBtn') && ($('#testComputerBtn').onclick = async () => {
+  const b = $('#testComputerBtn');
+  b.disabled = true;
+  try {
+    const r = await api('/api/computer/test', { method: 'POST', body: {} });
+    toast(`พร้อมใช้งาน: พบแอป ${r.appCount} ตัว · หน้าต่าง ${r.windows} · จอ ${r.screen.width}x${r.screen.height}`);
+    renderSettings();
+  } catch (e) { toast(e.message, true); }
+  b.disabled = false;
+});
 $('#driveConnect').onclick = async () => {
   try {
     const r = await api('/api/drive/connect', { method: 'POST', body: { clientId: $('#driveClientId').value, clientSecret: $('#driveClientSecret').value } });
@@ -1645,7 +2044,9 @@ $('#addMemoryBtn').onclick = async () => {
 const ping = () => fetch('/api/ping', { method: 'POST' }).catch(() => {});
 ping();
 setInterval(ping, 20_000);
-setInterval(() => { if (!S.busy) loadState().catch(() => {}); }, 60_000);
+setInterval(() => { if (!S.busy) loadState().then(ensureTools).catch(() => {}); }, 60_000);
+// แถบเครื่องมือว่าง (โหลดสถานะครั้งแรกไม่สำเร็จ / วาดไม่ทัน) → วาดใหม่
+function ensureTools() { if (window.velo && typeof renderTools === 'function' && !$('#toolsGrid')?.children.length) renderTools(); }
 
 applyI18n();
 loadState().then(() => {
@@ -1658,7 +2059,11 @@ loadState().then(() => {
   showView('chat');
   renderChat();
   $('#input').focus();
-}).catch(e => toast(t('serverDown') + e.message, true));
+}).catch(e => {
+  toast(t('serverDown') + e.message, true);
+  // เซิร์ฟเวอร์ยังไม่พร้อมตอนเปิดหน้าต่าง → ลองโหลดใหม่ แล้ววาดแถบเครื่องมือ/กู้ช่องให้
+  setTimeout(() => loadState().then(() => { ensureTools(); if (window.velo && typeof wsRestore === 'function') wsRestore(); }).catch(() => {}), 3000);
+});
 
 // ---------- ส่งออกความจำให้ Claude Code / Antigravity ----------
 $('#memExportBtn').onclick = async () => {

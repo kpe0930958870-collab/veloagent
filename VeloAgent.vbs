@@ -9,7 +9,9 @@ If fso.FileExists(electron) Then
   On Error Resume Next
   sh.Environment("Process").Remove "ELECTRON_RUN_AS_NODE"
   On Error GoTo 0
-  sh.Run """" & electron & """ """ & root & """", 0, False
+  extra = ""
+  If WScript.Arguments.Count > 0 Then extra = " " & WScript.Arguments(0)
+  sh.Run """" & electron & """ """ & root & """" & extra, 0, False
 Else
   node = sh.ExpandEnvironmentStrings("%ProgramFiles%") & "\nodejs\node.exe"
   If Not fso.FileExists(node) Then node = "node"

@@ -23,6 +23,17 @@ async function handleAsFiles(fileList) {
     if (item) AS.attachments.push(item);
   }
   renderAsAttachList();
+  autoGuessOutputs();
+}
+
+// เดาไฟล์ผลลัพธ์จากคำสั่ง + ชื่อไฟล์แนบ — หยุดเดาเมื่อผู้ใช้กดเลือกเอง
+function autoGuessOutputs() {
+  if (AS.outTouched || !$('#outPick')) return;
+  const text = `${$('#goalInput')?.value || ''} ${(AS.attachments || []).map(a => a.name).join(' ')}`;
+  const next = guessOutputs(text);
+  if (next.join() === (AS.outputs || []).join()) return;
+  AS.outputs = next;
+  renderOutputPicker();
 }
 
 async function renderAssistant() {
@@ -39,7 +50,6 @@ async function renderAssistant() {
 function renderNewTask() {
   AS.task = null;
   AS.attachments = [];
-  const r = S.st.roles || {};
   $('#taskView').innerHTML = `<div class="as-new">
     <p class="muted">${t('as.intro')}</p>
     <div class="composer-box as-composer-box" id="asComposerBox">
@@ -48,19 +58,17 @@ function renderNewTask() {
       <div class="composer-row as-composer-row">
         <button id="asAttachBtn" class="icon-btn attach-btn" type="button" title="${esc(t('attachHint'))}">${svgIcon('paperclip')}</button>
         <button id="asScreenCapBtn" class="icon-btn attach-btn" type="button" title="${esc(t('capHint'))}">${svgIcon('capture')}</button>
-        <input id="asFileAttachInput" type="file" multiple class="hidden" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.xml,.yaml,.yml,.pdf,.docx,.doc">
+        <input id="asFileAttachInput" type="file" multiple class="hidden" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.xml,.yaml,.yml,.pdf,.docx,.doc,.xlsx,.xls,.xlsm,.ods">
       </div>
     </div>
-    <div class="as-roles"><b>${t('as.roles')}</b>
-      <div>${t('role.controller')}: <code>${esc(r.controller || '—')}</code></div>
-      <div>${t('role.research')}: <code>${esc(r.research || '—')}</code></div>
-      <div>${t('role.writer')}: <code>${esc(r.writer || '—')}</code></div>
-      <div>${t('role.supervisor')}: <code>${esc(r.supervisor || '—')}</code></div>
-    </div>
+    <section id="outPick" class="out-pick" aria-live="polite"></section>
     <button id="analyzeBtn" class="primary">${t('as.analyze')}</button>
   </div>`;
-  $('#analyzeBtn').onclick = createTask;
+  AS.outputs = []; AS.outTouched = false;
+  renderOutputPicker();
+  $('#analyzeBtn').onclick = () => createTask();
   $('#goalInput').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) createTask(); });
+  $('#goalInput').addEventListener('input', autoGuessOutputs);
 
   const asAttachBtn = $('#asAttachBtn');
   const asFileInput = $('#asFileAttachInput');
@@ -93,6 +101,49 @@ function renderNewTask() {
   }
 }
 
+// ---------- เลือกไฟล์ผลลัพธ์ก่อนเริ่ม (สร้างเฉพาะที่เลือก — ไม่ทำทุกแบบให้เปลือง token) ----------
+const OUT_CHOICES = ['docx', 'pdf', 'xlsx', 'pptx', 'html', 'md', 'code'];
+function guessOutputs(goal) {
+  const g = String(goal || '');
+  const out = new Set();
+  if (/รายงาน|เอกสาร|คู่มือ|รูปเล่ม|บทความ|แผนการ(สอน|จัดการเรียนรู้)|ใบงาน|ใบความรู้|จดหมาย|หนังสือ|report|document|manual|\bword\b|docx/i.test(g)) { out.add('docx'); out.add('pdf'); }
+  if (/\bpdf\b/i.test(g)) out.add('pdf');
+  if (/สไลด์|นำเสนอ|presentation|slide|pptx|powerpoint/i.test(g)) out.add('pptx');
+  if (/excel|xlsx|สเปรดชีต|spreadsheet|ตารางคำนวณ/i.test(g)) out.add('xlsx');
+  if (/เว็บ|website|web\s?app|landing|html/i.test(g)) out.add('html');
+  if (/markdown|\.md\b/i.test(g)) out.add('md');
+  if (/โค้ด|โปรแกรม|code|script|arduino|esp32|firmware|\.ino|python|api|bot|แอป(?!พลิเคชัน)/i.test(g) && !out.has('html')) out.add('code');
+  return [...out];
+}
+
+function renderOutputPicker() {
+  const box = $('#outPick');
+  if (!box) return;
+  const sel = new Set(AS.outputs || []);
+  box.innerHTML = `<div class="out-pick-head">
+      <span class="out-pick-title">${t('op.title')}</span>
+      <span class="muted small-text">${t('op.sub')}</span>
+    </div>
+    <div class="out-chips" role="group" aria-label="${esc(t('op.title'))}">
+      ${OUT_CHOICES.map(k => `<button type="button" class="out-chip${sel.has(k) ? ' on' : ''}" data-out="${k}" aria-pressed="${sel.has(k)}"><span class="out-ext">${t('op.ext.' + k)}</span><span class="out-name">${t('op.name.' + k)}</span></button>`).join('')}
+      <button type="button" class="out-chip auto${sel.size ? '' : ' on'}" data-out="auto" aria-pressed="${!sel.size}"><span class="out-ext">AI</span><span class="out-name">${t('op.auto')}</span></button>
+    </div>
+    <div class="out-pick-foot">
+      <span class="muted small-text">${sel.size ? t('op.will', { list: [...sel].map(k => t('op.ext.' + k)).join(' + ') }) : t('op.willAuto')}</span>
+    </div>`;
+  box.querySelectorAll('.out-chip').forEach(b => b.onclick = () => {
+    const k = b.dataset.out;
+    AS.outTouched = true;
+    if (k === 'auto') AS.outputs = [];
+    else {
+      const set = new Set(AS.outputs || []);
+      set.has(k) ? set.delete(k) : set.add(k);
+      AS.outputs = OUT_CHOICES.filter(x => set.has(x));
+    }
+    renderOutputPicker();
+  });
+}
+
 async function createTask() {
   const goal = $('#goalInput').value.trim();
   const atts = [...(AS.attachments || [])];
@@ -104,14 +155,14 @@ async function createTask() {
   try {
     const task = await api('/api/tasks', {
       method: 'POST',
-      body: { goal: goal || (atts[0] ? `ไฟล์: ${atts[0].name}` : ''), projectId: S.project, attachments: atts }
+      body: { goal: goal || (atts[0] ? `ไฟล์: ${atts[0].name}` : ''), projectId: S.project, attachments: atts, outputs: AS.outputs || [] }
     });
     AS.task = task;
     AS.attachments = [];
     await loadState();
     renderAssistant();
     renderTask();
-    maybeAutoApprove(task);
+    if (!task.mission) maybeAutoApprove(task); // โหมดอัตโนมัติ: เซิร์ฟเวอร์ส่งให้ศูนย์คุมงานแล้ว ไม่ต้องอนุมัติ/เปิดอะไรเอง
   } catch (e) {
     toast(e.message, true);
     b.disabled = false;
@@ -150,101 +201,104 @@ function logText(entry) {
   return entry.text;
 }
 
+// ขั้นของงานสำหรับแถบขั้นตอน (อ่านอย่างเดียว): 0 วางแผน · 1 ค้นคว้า · 2 เขียน brief · 3 สร้างงาน · 4 ตรวจงาน · 5 เสร็จ
+const TK_STAGES = ['plan', 'research', 'brief', 'build', 'review', 'done'];
+function tkStage(x) {
+  const m = x.mission;
+  if (x.status === 'done' || ['passed', 'accepted'].includes(m?.status)) return 5;
+  if (!x.plan || m?.status === 'planning') return 0;
+  if (m?.status === 'building' || m?.status === 'revising') return 3;
+  if (m?.status === 'reviewing') return 4;
+  const steps = x.plan.steps || [];
+  const brief = steps.find(z => z.kind === 'brief');
+  if (brief?.status === 'done') return (x.reviews || []).length ? 4 : 3;
+  if (brief?.status === 'running') return 2;
+  return steps.some(z => (z.kind === 'research' || z.kind === 'compare') && z.status !== 'done') ? 1 : 2;
+}
+function tkStagesHtml(x) {
+  const cur = tkStage(x);
+  const all = cur === 5;
+  return `<ol class="tk-stages" aria-label="${esc(t('tk.stages'))}">${TK_STAGES.map((s, i) => {
+    const st = all || i < cur ? 'past' : i === cur ? 'now' : 'next';
+    return `<li class="tk-stage ${st}"${st === 'now' ? ' aria-current="step"' : ''}><span class="tk-dot"></span><span>${t('g.stage.' + s)}</span></li>`;
+  }).join('')}</ol>`;
+}
+
+// ปิดช่องที่ผูกกับงานนี้ที่ระบบไม่ใช้แล้ว (Claude Code แบบมีหน้าต่าง / Gemini สำหรับค้นคว้า)
+// ศูนย์คุมงานทำทุกขั้นเองแบบไม่มีหน้าต่าง — กันสองตัวแก้ไฟล์ชนกัน และผู้ใช้ไม่ต้องคอยดูหรือกดในช่องเหล่านั้น
+const TK_CLOSED = new Set();
+function tkClosePanes(x) {
+  if (!window.velo || typeof WS === 'undefined' || !x.mission || TK_CLOSED.has(x.id)) return;
+  if (!NS_ACTIVE.includes(x.mission.status)) return;
+  TK_CLOSED.add(x.id);
+  stopCollect(x.id);
+  for (const pn of WS.panes.filter(p => p.taskId === x.id && ((p.role === 'build' && p.type === 'term') || p.role === 'research'))) wsClose(pn.id).catch(() => {});
+}
+
+// ช่อง "AI กำลังทำงาน": Terminal อ่านอย่างเดียว แสดง .velo/live.log ของงานนี้สด ๆ (ใครทำอะไร ไฟล์ไหน)
+// เปิดเองครั้งเดียวต่องานเมื่อระบบเริ่มทำ — ผู้ใช้ปิดแล้วไม่เปิดซ้ำจนกว่าจะเปิดโปรแกรมใหม่
+const TK_LIVE = new Set();
+function tkLivePane(x) {
+  if (!window.velo || typeof wsLaunchSpec !== 'function' || !x.workspace || !x.mission || TK_LIVE.has(x.id)) return;
+  if (!NS_ACTIVE.includes(x.mission.status)) return;
+  TK_LIVE.add(x.id);
+  if (wsFind(x.id, 'live')) return;
+  const file = `${x.workspace}\\.velo\\live.log`.replace(/'/g, "''");
+  const script = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $f='${file}'; Write-Host '${t('tk.liveHead').replace(/'/g, "''")}' -ForegroundColor DarkGray; while(-not (Test-Path -LiteralPath $f)){ Start-Sleep 1 }; Get-Content -LiteralPath $f -Wait -Tail 200 -Encoding UTF8`;
+  wsLaunchSpec({ type: 'term', title: t('tk.liveTitle'), file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-Command', script], cwd: x.workspace, taskId: x.id, role: 'live' }).catch(() => {});
+}
+
 function renderTask() {
   const x = AS.task;
   if (!x) return renderNewTask();
   const p = x.plan;
-  const editable = x.status === 'awaiting';
   const v = $('#taskView');
-  let h = `<div class="as-head"><h2>${esc(x.title)}</h2><span class="pill st-${x.status}">${t('st.' + x.status)}</span></div>
-    <div class="bar"><i style="width:${x.progress || 0}%"></i></div>
-    <div class="muted goal">“${esc(x.goal)}”</div>`;
+  tkClosePanes(x);
+  tkLivePane(x);
+  let h = `<div class="tk">
+    <header class="tk-head"><h2>${esc(x.title)}</h2></header>
+    <p class="tk-goal">${esc(x.goal)}</p>`;
   if (x.attachments?.length) {
-    h += `<div class="msg-attachments as-task-attachments">` + x.attachments.map(a => {
+    h += `<div class="tk-atts">` + x.attachments.map(a => {
       if (a.isImage || a.type?.startsWith('image/')) {
         const src = a.preview || (a.data ? `data:${a.type || 'image/jpeg'};base64,${a.data}` : '');
         return `<img class="msg-att-img" src="${src}" alt="${esc(a.name)}" title="${esc(a.name)}">`;
       }
-      if (a.isWord || a.type?.includes('word')) {
-        return `<div class="msg-att-file"><span class="att-icon att-kind">DOCX</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
-      }
-      if (a.isPdf || a.type === 'application/pdf') {
-        return `<div class="msg-att-file"><span class="att-icon att-kind">PDF</span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
-      }
-      return `<div class="msg-att-file"><span class="att-icon"></span><span class="att-name">${esc(a.name)}</span><span class="att-size">${fmtN(a.size)}B</span></div>`;
+      const ext = (String(a.name || '').match(/\.(\w+)$/)?.[1] || 'FILE').toUpperCase().slice(0, 4);
+      return `<span class="tk-att"><span class="att-kind">${esc(ext)}</span><span class="tk-att-name">${esc(a.name)}</span></span>`;
     }).join('') + `</div>`;
   }
-  if (typeof guideHtml === 'function') h += guideHtml(x);
-  if (!p) {
-    h += x.status === 'planning' ? `<p>${t('as.analyzing')}</p>` : `<p class="bad">${esc(x.error || '')}</p>`;
-    h += `<div class="as-actions"><button id="tDel" class="ghost danger">${t('as.delete')}</button></div>`;
-    v.innerHTML = h;
-  if (typeof bindGuide === 'function') { GUIDE.last = ''; bindGuide(x); }
-    $('#tDel').onclick = deleteTask;
-    return;
-  }
-  // ---- การ์ดสรุปสั้นๆ: ทำอะไร ให้ใคร ใครสร้าง ----
-  h += `<div class="as-summary">
-      <div><b>${t('as.deliverable')}:</b> ${esc(p.deliverable)}</div>
-      ${p.audience ? `<div><b>${t('as.audience')}:</b> ${esc(p.audience)}</div>` : ''}
-      ${p.deadline ? `<div><b>${t('as.deadline')}:</b> ${esc(p.deadline)}</div>` : ''}
-      <div class="row"><b>${t('as.builder')}</b><select id="tBuilder" ${editable ? '' : 'disabled'}>
-        ${['claude-code', 'antigravity', 'claude-desktop', 'gemini-app', 'chat'].map(b => `<option value="${b}" ${b === p.builder ? 'selected' : ''}>${t('builder.' + b)}</option>`).join('')}
-      </select></div>${p.builderWhy ? `<div class="muted small-text">${esc(p.builderWhy)}</div>` : ''}
+  h += tkStagesHtml(x);
+  // สถานะตอนนี้ + ชิ้นงาน — ผู้ใช้แค่ดู ไม่มีขั้นไหนต้องกด
+  if (p) h += nowStripHtml(x);
+  else if (x.status === 'planning') h += `<section class="ns ns-run"><div class="ns-top"><span class="ns-state">${t('ns.s.planning')}</span></div><div class="ns-live"><span class="ns-dot"></span><span class="ns-what">${t('tk.planning')}</span></div></section>`;
+  else h += `<section class="ns ns-bad"><div class="ns-top"><span class="ns-state">${t('ns.failed')}</span></div><div class="ns-detail small-text">${esc(x.error || '')}</div></section>`;
+
+  // ---- รายละเอียดทั้งหมด (พับไว้ — เปิดอ่านเมื่ออยากรู้เท่านั้น) ----
+  h += `<details class="tk-more" ${AS.moreOpen ? 'open' : ''} id="tkMore"><summary>${t('tk.more')}</summary><div class="tk-more-body">`;
+  if (p) {
+    h += `<div class="tk-facts">
+      <div><span>${t('as.deliverable')}</span><p>${esc(p.deliverable)}</p></div>
+      ${p.audience ? `<div><span>${t('as.audience')}</span><p>${esc(p.audience)}</p></div>` : ''}
+      ${p.deadline ? `<div><span>${t('as.deadline')}</span><p>${esc(p.deadline)}</p></div>` : ''}
+      ${p.assumptions?.length ? `<div><span>${t('tk.assumed')}</span><p>${p.assumptions.map(a => `${esc(a.q)} → ${esc(a.a)}`).join('<br>')}</p></div>` : ''}
     </div>`;
-  if (p.questions?.length && editable) h += `<div class="as-q"><b>${t('as.questions')}</b><ul>${p.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>`;
-  h += autoPilotBannerHtml(x);
-
-  // ---- ค้นคว้าผ่านแอป Gemini (เป็นขั้นที่ต้องทำ จึงแสดงเต็ม) ----
-  if (x.status === 'waiting_user' && x.manual) {
-    h += `<div class="manual-box">
-      <h3>${t('man.title')}</h3>
-      <ol>
-        <li>${t('man.s1')}</li>
-        <li>${t('man.s2')}</li>
-        <li>${t('man.s3')}</li>
-      </ol>
-      ${window.velo ? '<div id="mCollect" class="collect small-text"></div>' : ''}
-      <div class="as-actions">
-        <button id="mOpen" class="primary">${t(window.velo ? 'auto.openGemini' : 'man.open')}</button>
-        ${window.velo ? `<button id="mFetch">${t('auto.fetchNow')}</button>` : ''}
-        <button id="mCopy" class="small-btn">${t('man.copy')}</button>
-      </div>
-      <details><summary>${t('man.showPrompt')}</summary><pre class="prompt-pre">${esc(x.manual.prompt)}</pre></details>
-      <textarea id="mResult" rows="8" placeholder="${esc(t('man.pastePh'))}"></textarea>
-      <div class="as-actions">
-        <button id="mSubmit" class="primary">${t('man.submit')}</button>
-        <button id="mAuto" class="ghost">${t('man.auto')}</button>
-      </div>
-    </div>`;
+    if (x.status === 'building' || x.status === 'done') h += renderWatch(x, t('builder.' + p.builder), ['claude-code', 'antigravity'].includes(p.builder));
+    const r = p.review;
+    if (r) h += `<details class="fold"><summary>${t('sv.planTitle')} <b>${r.score}/10</b></summary>${supervisorPlanHtml(x)}</details>`;
+    h += `<details class="fold"><summary>${t('as.plan')} <span class="muted small-text">${t('as.foldSteps', { n: p.steps.length })} · ${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</span></summary><div class="steps">`;
+    p.steps.forEach((st, i) => {
+      const role = ROLE_OF[st.kind];
+      const who = st.by || (role ? (S.st.roles || {})[role] : t('builder.' + p.builder));
+      h += `<div class="step st-${st.status}" data-id="${st.id}">
+        <div class="step-top"><span class="ic">${STEP_ICON[st.status] || '○'}</span><b>${i + 1}. ${t('kind.' + st.kind)}</b> — ${esc(st.title)}<span class="who">${esc(who || '')}</span></div>
+        ${st.detail ? `<div class="muted small-text">${esc(st.detail)}</div>` : ''}
+        ${st.error ? `<div class="bad small-text">${esc(st.error)}</div>` : ''}
+        ${st.output && st.kind !== 'brief' ? `<details><summary>${t('as.output')}</summary><div class="bubble">${md(st.output)}</div></details>` : ''}
+      </div>`;
+    });
+    h += `</div></details>`;
   }
-
-  const appName = t('builder.' + p.builder);
-  const auto = ['claude-code', 'antigravity'].includes(p.builder);
-  // ---- ช่วงสร้างงาน: กล่องเฝ้าดูชิ้นงาน + ผลตรวจ ----
-  if (x.status === 'building' || x.status === 'done') h += renderWatch(x, appName, auto);
-
-  // ---- รายละเอียด (พับไว้ เปิดเองเฉพาะตอนที่ต้องอ่าน) ----
-  const r = p.review;
-  if (r) {
-    h += `<details class="fold" ${editable ? 'open' : ''}><summary>${t('sv.planTitle')} <b>${r.score}/10</b>
-      <span class="pill ${r.verdict === 'ok' ? 'approved' : 'pending'}">${t(r.verdict === 'ok' ? 'sv.ok' : 'sv.improve')}</span></summary>${supervisorPlanHtml(x)}</details>`;
-  }
-  h += `<details class="fold" ${editable || x.status === 'running' ? 'open' : ''}><summary>${t('as.plan')} <span class="muted small-text">${t('as.foldSteps', { n: p.steps.length })} · ${t('as.plannedBy', { by: esc(p.plannedBy || '') })}</span></summary><div class="steps">`;
-  p.steps.forEach((st, i) => {
-    const role = ROLE_OF[st.kind];
-    const who = st.by || (role ? (S.st.roles || {})[role] : t('builder.' + p.builder));
-    h += `<div class="step st-${st.status}" data-id="${st.id}">
-      <div class="step-top"><span class="ic">${STEP_ICON[st.status] || '○'}</span><b>${i + 1}. ${t('kind.' + st.kind)}</b> — ${esc(st.title)}
-        <span class="who">${esc(who || '')}</span>
-        ${editable && !['brief', 'build'].includes(st.kind) ? `<button class="ghost small danger rm" title="${esc(t('as.removeStep'))}">✕</button>` : ''}</div>
-      ${editable ? `<textarea class="detail" rows="2">${esc(st.detail)}</textarea>` : (st.detail ? `<div class="muted small-text">${esc(st.detail)}</div>` : '')}
-      ${st.error ? `<div class="bad small-text">${esc(st.error)}</div>` : ''}
-      ${st.output && st.kind !== 'brief' ? `<details><summary>${t('as.output')}</summary><div class="bubble">${md(st.output)}</div></details>` : ''}
-    </div>`;
-  });
-  h += `</div></details>`;
-
   if (x.files && Object.keys(x.files).length) {
     const tabs = [...Object.keys(x.files), 'sources'];
     if (!tabs.includes(AS.tab)) AS.tab = tabs[0];
@@ -255,35 +309,22 @@ function renderTask() {
         : md(x.files[AS.tab])}</div>
     </details>`;
   }
-
-  // ---- แถบเครื่องมือเล็ก (ปุ่มหลักอยู่ในกล่อง "ตอนนี้ต้องทำอะไร" แล้ว) ----
-  h += `<div class="as-tools">`;
-  if (x.status === 'ready' && p.builder !== 'chat' && !window.velo) h += `<button id="tLaunch" class="small-btn">▶ ${t('bd.launch', { app: appName })}</button>`;
-  if (x.status === 'running') h += `<button id="tStop" class="small-btn">${t('as.stop')}</button>`;
-  if (x.workspace) h += `<button id="tFolder" class="small-btn" title="${esc(x.workspace)}">${t('as.openFolder')}</button>`;
-  if (x.files?.['brief.md']) h += `<button id="tCopy" class="small-btn">${t('as.copyBrief')}</button>`;
-  if (x.files?.['brief.md'] && p.builder !== 'chat' && x.status !== 'running') h += `<button id="tHandoff" class="small-btn">${t('as.handoff')}</button>`;
-  h += `<span class="spacer"></span><button id="tDel" class="small-btn danger">${t('as.delete')}</button></div>`;
-
-
-  h += `<details class="as-log" ${x.status === 'running' ? 'open' : ''}><summary>${t('as.log')}</summary>
-    ${x.log.map(e => `<div><span class="muted">${fmtTime(e.ts)}</span> ${esc(logText(e))}</div>`).join('')}
-    ${x.usage ? `<div class="muted">${t('as.usage', { in: fmtN(x.usage.in), out: fmtN(x.usage.out) })}</div>` : ''}
-  </details>`;
+  h += `<details class="fold"><summary>${t('as.log')}</summary><div class="as-log">
+    ${x.log.map(e => `<div><span class="muted">${fmtTime(e.ts)}</span> ${esc(logText(e))}</div>`).join('')}</div></details>`;
+  h += `<div class="tk-tools">
+    ${x.workspace ? `<button id="tFolder" class="ghost small-btn" title="${esc(x.workspace)}">${t('as.openFolder')}</button>` : ''}
+    ${x.files?.['brief.md'] ? `<button id="tCopy" class="ghost small-btn">${t('as.copyBrief')}</button>` : ''}
+    <span class="spacer"></span><button id="tDel" class="ghost small-btn danger">${t('as.delete')}</button></div>`;
+  h += `</div></details></div>`;
   v.innerHTML = h;
-  if (typeof bindGuide === 'function') { GUIDE.last = ''; bindGuide(x); }
+  bindNowStrip(x);
+  $('#tkMore') && ($('#tkMore').ontoggle = e => { AS.moreOpen = e.target.open; });
 
   // events
-  v.querySelectorAll('.step .rm').forEach(b => b.onclick = async () => {
-    const id = b.closest('.step').dataset.id;
-    AS.task = await api(`/api/tasks/${x.id}`, { method: 'PATCH', body: { steps: [{ id, remove: true }] } });
-    renderTask();
-  });
   $('#tApprove') && ($('#tApprove').onclick = approveTask);
   $('#tResume') && ($('#tResume').onclick = () => runTask());
   $('#tStop') && ($('#tStop').onclick = () => api(`/api/tasks/${x.id}/stop`, { method: 'POST' }));
   $('#tDel').onclick = deleteTask;
-  $('#tHandoff') && ($('#tHandoff').onclick = handoffTask);
   $('#tFolder') && ($('#tFolder').onclick = async () => { const r = await api(`/api/tasks/${x.id}/open-folder`, { method: 'POST' }); if (!r.ok) toast(t('as.noFolder'), true); });
   $('#tCopy') && ($('#tCopy').onclick = async () => { await navigator.clipboard.writeText(x.files['brief.md'] || ''); toast(t('copied')); });
   v.querySelectorAll('.tab').forEach(b => b.onclick = () => { AS.tab = b.dataset.tab; AS.filesOpen = true; renderTask(); });
@@ -422,7 +463,10 @@ async function runTask() {
   await loadState();
   if (S.view === 'assistant') { renderAssistant(); renderTask(); }
   // โหมดโปรแกรม: เดินงานต่ออัตโนมัติ — ถึงขั้นค้นคว้าเปิด Gemini เอง / brief เสร็จเปิดตัวสร้างงานเอง
-  if (window.velo && AS.task?.id === id) {
+  if (AS.task?.id === id && S.st?.settings?.autoPilot && !AS.task.mission && ['waiting_user', 'ready'].includes(AS.task.status) && AS.task.plan?.builder !== 'chat') {
+    // โหมดอัตโนมัติ: ไม่ต้องเปิดแอป Gemini/Terminal ให้กดเอง — ศูนย์คุมงานค้นคว้าผ่าน API แล้วสร้างแบบไม่มีหน้าต่างต่อเลย
+    await startAutopilot(AS.task);
+  } else if (window.velo && AS.task?.id === id) {
     const x = AS.task;
     if (x.status === 'waiting_user' && x.manual && !AS.autoDone.has(id + ':research')) {
       AS.autoDone.add(id + ':research');
@@ -552,13 +596,7 @@ function renderWatch(x, appName, auto) {
   h += `<div class="as-actions">`;
   if (window.velo && previewFile(x) && !x.archive?.removed) h += `<button id="wPreview" class="small-btn">${t('pv.open')}</button>`;
   if (Object.keys(x.observe?.files || {}).length) h += `<button id="wDownload" class="small-btn">${t('g.btn.download')}</button>`;
-  if (x.status === 'building') {
-    h += `<button id="wSum" class="small-btn">${t('bd.summarize')}</button>
-      <button id="wRelaunch" class="small-btn">${t('bd.relaunch', { app: appName })}</button>
-      <button id="wFinish" class="small-btn">${t('bd.finish')}</button>`;
-  } else {
-    h += `<button id="wLearn" class="primary">${t('bd.learn')}</button>`;
-  }
+  // ไม่มีปุ่มสั่งงาน — ระบบสรุป/ตรวจ/แก้/ปิดงานเอง เหลือแค่ปุ่มเปิดดู
   h += `</div></div>`;
   return h;
 }
@@ -612,3 +650,10 @@ $('#taskView') && $('#taskView').addEventListener('click', e => {
   const img = e.target.closest('.msg-att-img');
   if (img) showImageModal(img.src, img.alt || img.title || 'Image');
 });
+
+// กดการแจ้งเตือน "งานเสร็จแล้ว" บนเครื่อง → เปิดงานนั้นให้ตรวจรับ (electron/main.js เรียก)
+async function openTaskFromNotice(id) {
+  showView('assistant');
+  await loadState().catch(() => {});
+  await openTask(id).catch(() => {});
+}

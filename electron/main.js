@@ -1,5 +1,5 @@
 // VeloAgent — โปรแกรมหลัก (Electron): เซิร์ฟเวอร์เดิม + หน้าต่างเดียว + ช่องเว็บ (WebContentsView) + ช่อง Terminal (node-pty)
-import { app, BrowserWindow, WebContentsView, ipcMain, session, shell, clipboard, screen, desktopCapturer, Notification, dialog, powerMonitor } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, session, shell, clipboard, screen, desktopCapturer, Notification, dialog, powerMonitor, powerSaveBlocker, Tray, Menu } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import pty from '@lydell/node-pty';
@@ -109,16 +109,65 @@ function cleanUA(ua) {
   return ua.replace(/\s*(Electron|VeloAgent|veloagent)\/[\d.]+/gi, '');
 }
 
+// เปิดเครื่อง/ล็อกอิน Windows → เปิด VeloAgent แบบเบื้องหลัง (ไม่มีหน้าต่าง) เพื่อทำคิวงานต่อ — ปิดได้ด้วย settings.bgStart = false
+const BG = process.argv.includes('--background');
+function ensureStartup() {
+  if (process.platform !== 'win32') return;
+  const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'VeloAgent (background).lnk');
+  let on = true;
+  try { on = JSON.parse(fs.readFileSync(path.join(app.getPath('appData'), 'VeloAgent', 'settings.json'), 'utf-8')).bgStart !== false; } catch { /* ค่าเริ่มต้น: เปิด */ }
+  try {
+    if (!on) { if (fs.existsSync(lnk)) fs.unlinkSync(lnk); return; }
+    shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'update' : 'create', {
+      target: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe'),
+      args: `"${path.join(ROOT, 'VeloAgent.vbs')}" --background`, cwd: ROOT,
+      icon: path.join(ROOT, 'VeloAgent.ico'), iconIndex: 0, description: 'VeloAgent (ทำคิวงานเบื้องหลัง)', appUserModelId: 'VeloAgent',
+    });
+  } catch (e) { console.error('startup shortcut', e.message); }
+}
+globalThis.veloStartup = ensureStartup; // เปลี่ยนค่าในหน้าตั้งค่าแล้วเรียกใหม่ได้
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) { win.maximize(); win.show(); }
+  win.focus();
+}
+// ไอคอนที่ถาดนาฬิกา: เห็นว่า VeloAgent ทำงานเบื้องหลังอยู่ · กดเพื่อเปิด / ออก
+let tray = null;
+function ensureTray() {
+  if (tray) return;
+  try {
+    tray = new Tray(path.join(ROOT, 'VeloAgent.ico'));
+    tray.setToolTip('VeloAgent — ทำงานเบื้องหลัง');
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'เปิด VeloAgent', click: showWindow }, { type: 'separator' }, { label: 'ออกจากโปรแกรม', click: () => app.quit() }]));
+    tray.on('click', showWindow);
+  } catch (e) { console.error('tray', e.message); }
+}
+// แจ้งเตือนบนเครื่อง (ใช้ได้แม้หน้าต่างซ่อน) — กดแล้วเปิดหน้างานนั้นให้ตรวจรับ
+globalThis.veloNotify = (title, body, taskId) => {
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title: title || 'VeloAgent', body: body || '', icon: path.join(ROOT, 'public', 'icon.png') });
+    n.on('click', () => {
+      showWindow();
+      if (taskId && /^[\w-]+$/.test(taskId)) win?.webContents.executeJavaScript(`typeof openTaskFromNotice === 'function' && openTaskFromNotice('${taskId}')`).catch(() => {});
+    });
+    n.show();
+    if (win && !win.isFocused()) win.flashFrame(true);
+  } catch { /* ignore */ }
+};
+
 function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
-app.on('second-instance', () => {
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
-});
+app.on('second-instance', () => showWindow()); // กดไอคอน VeloAgent ตอนที่ทำงานเบื้องหลังอยู่ = เปิดหน้าต่างขึ้นมา
 
 app.whenReady().then(async () => {
   ensureShortcuts();
+  ensureStartup();
+  if (BG) ensureTray();
   const ses = session.fromPartition(PART);
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
 
@@ -129,7 +178,15 @@ app.whenReady().then(async () => {
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: false },
   });
-  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  win.once('ready-to-show', () => { if (!BG) { win.maximize(); win.show(); } }); // เบื้องหลัง: ไม่โชว์หน้าต่าง
+  // ปิดหน้าต่าง (✕) ตอนที่ยังมีงานในคิว = ซ่อนไว้แล้วทำต่อเบื้องหลัง (ไม่ปิดโปรแกรม) · ไม่มีงาน = ปิดตามปกติ
+  win.on('close', e => {
+    if (app._veloQuitting || !globalThis.veloHasWork?.()) return;
+    e.preventDefault();
+    win.hide();
+    ensureTray();
+    if (!app._veloBgNoticed) { app._veloBgNoticed = true; globalThis.veloNotify?.('VeloAgent ทำงานต่อเบื้องหลัง', 'ยังมีงานในคิว — เสร็จแล้วจะแจ้งเตือน · กดไอคอนที่ถาดนาฬิกาเพื่อเปิด'); }
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   // ล็อกหน้าจอ VeloAgent ไว้ที่ 100% (กันปุ่มลัดซูมที่ตั้งใจส่งให้แอปอื่นมาย่อหน้าจอ VeloAgent)
   win.webContents.on('before-input-event', (ev, input) => {
@@ -152,6 +209,25 @@ app.whenReady().then(async () => {
   // ศูนย์คุมงานใช้ดูว่าผู้ใช้ไม่ได้แตะเครื่องมากี่วินาที (โหมด 'ตอนฉันไม่อยู่')
   globalThis.veloIdleSeconds = () => powerMonitor.getSystemIdleTime();
   globalThis.veloRenderCheck = renderCheck;
+  globalThis.veloCaptureScreen = async outPath => {
+    const disp = screen.getPrimaryDisplay();
+    const sz = disp.size;
+    const sf = disp.scaleFactor || 1;
+    const w = Math.round(sz.width * sf), h = Math.round(sz.height * sf);
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: w, height: h } });
+    const src = sources[0];
+    if (!src || src.thumbnail.isEmpty()) throw new Error('screen capture empty');
+    const buf = src.thumbnail.toPNG();
+    if (outPath) { fs.mkdirSync(path.dirname(outPath), { recursive: true }); fs.writeFileSync(outPath, buf); }
+    const imgSz = src.thumbnail.getSize();
+    return { path: outPath || null, width: imgSz.width, height: imgSz.height, logicalWidth: sz.width, logicalHeight: sz.height, scaleFactor: sf, base64: buf.toString('base64') };
+  };
+  // ศูนย์คุมงานทำงานในโปรเซสหลัก — พับ/ซ่อนหน้าต่างได้ งานไม่หยุด; แต่ถ้าคอมเข้าโหมด Sleep ทุกอย่างหยุด → กันไว้ตอนมีภารกิจ
+  let awakeId = null;
+  globalThis.veloKeepAwake = on => {
+    if (on && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!on && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+  };
   await import(pathToFileURL(path.join(ROOT, 'server.js')).href);
   await waitServer();
   if (win) win.loadURL(`${ORIGIN}/`);
@@ -164,7 +240,18 @@ process.on('uncaughtException', err => {
 });
 // ให้เซิร์ฟเวอร์สั่งปิดโปรแกรมแบบปกติได้ (คืนหน้าต่างแอป + บันทึกข้อมูลก่อนปิด)
 globalThis.veloAppQuit = () => app.quit();
+// รีสตาร์ทเพื่อโหลดโค้ดใหม่ (POST /api/app/restart)
+globalThis.veloAppRestart = () => { app.relaunch(); app.quit(); };
+// เปิดแบบเบื้องหลังแล้วไม่มีงาน (หรืองานหมดแล้ว) และหน้าต่างไม่ได้เปิด → ปิดตัวเองหลังว่าง 5 นาที (ไม่กินเครื่องเปล่า ๆ)
+let idleMin = 0;
+setInterval(() => {
+  const hidden = !win || !win.isVisible();
+  idleMin = hidden && globalThis.veloHasWork && !globalThis.veloHasWork() ? idleMin + 1 : 0;
+  if (idleMin >= 5 && (BG || tray)) app.quit();
+}, 60_000).unref();
+
 app.on('before-quit', async e => {
+  app._veloQuitting = true;
   if (app._veloFlushed) return;
   e.preventDefault();
   app._veloFlushed = true;

@@ -1,5 +1,25 @@
 // VeloAgent — หน้า "ศูนย์คุมงาน": คิวภารกิจที่ AI ในเครื่องเดินเอง + กล่องสั่งงานด้วยภาษาพูด + บันทึกกิจกรรม
-const CD = { st: null, timer: null, open: new Set(), lastStatus: new Map(), pending: null, reply: '', cps: new Map(), tasks: new Map() };
+const CD = { st: null, timer: null, open: new Set(), lastStatus: new Map(), pending: null, reply: '', cps: new Map(), tasks: new Map(), attachments: [] };
+
+function renderCdAttachList() {
+  const box = $('#cdAttachList');
+  if (!box) return;
+  if (!CD.attachments || !CD.attachments.length) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = renderAttachItems(CD.attachments);
+}
+
+async function handleCdFiles(fileList) {
+  for (const file of fileList) {
+    const item = await parseFileAttachment(file);
+    if (item) CD.attachments.push(item);
+  }
+  renderCdAttachList();
+}
 
 const CD_ACTIVE = ['planning', 'researching', 'building', 'reviewing', 'revising'];
 const CD_STAGES = ['planning', 'approve', 'researching', 'building', 'reviewing', 'passed'];
@@ -70,7 +90,7 @@ function cdAppNames() {
 }
 
 async function renderConductor() {
-  await cdLoad();
+  await Promise.all([cdLoad(), cdQuotas()]);
   const st = CD.st;
   const host = $('#cdBody');
   if (!st || !host) return;
@@ -98,6 +118,7 @@ async function renderConductor() {
   const panel = `<div class="card cd-settings">
       <h3>${t('cd.set.title')}</h3>
       <div class="row"><b>${t('cd.set.on')}</b><input id="cdOn" type="checkbox" ${st.enabled ? 'checked' : ''}></div>
+      <div class="row"><b>${t('cd.set.bg')}</b><input id="cdBg" type="checkbox" ${s.bgStart !== false ? 'checked' : ''}></div>
       <div class="row"><b>${t('cd.set.hours')}</b><select id="cdHours">
         ${['always', 'idle', 'night'].map(h => `<option value="${h}" ${st.hours === h ? 'selected' : ''}>${t(`cd.hours.${h}`)}</option>`).join('')}</select></div>
       <div class="row ${st.hours === 'idle' ? '' : 'hidden'}"><b>${t('cd.set.idleMin')}</b><input id="cdIdle" type="number" min="1" max="240" value="${st.idleMinutes}" style="width:80px"></div>
@@ -121,11 +142,20 @@ async function renderConductor() {
     </div>`;
 
   const list = st.missions.length ? st.missions.map(cdMissionHtml).join('') : `<div class="card muted cd-empty">${t('cd.empty')}</div>`;
+  const draft = $('#cdInput')?.value || '';
 
   host.innerHTML = `<div class="cd-main">
-      <div class="card cd-cmd">
+      <div class="card cd-cmd" id="cdDropZone">
+        <div id="cdAttachList" class="attach-list cd-attach-list hidden"></div>
         <div class="cd-cmd-row">
-          <textarea id="cdInput" rows="2" placeholder="${esc(t('cd.cmd.ph'))}"></textarea>
+          <div class="cd-cmd-input">
+            <textarea id="cdInput" rows="2" placeholder="${esc(t('cd.cmd.ph'))}"></textarea>
+            <div class="cd-cmd-tools">
+              <button id="cdAttachBtn" class="icon-btn attach-btn" type="button" title="${esc(t('attachHint'))}">${svgIcon('paperclip')}</button>
+              <button id="cdScreenCapBtn" class="icon-btn attach-btn" type="button" title="${esc(t('capHint'))}">${svgIcon('capture')}</button>
+              <input id="cdFileAttachInput" type="file" multiple class="hidden" accept="image/*,.txt,.md,.json,.csv,.js,.py,.cpp,.h,.c,.ino,.html,.css,.ts,.tsx,.jsx,.sql,.log,.ini,.toml,.xml,.yaml,.yml,.pdf,.docx,.doc,.xlsx,.xls,.xlsm,.ods">
+            </div>
+          </div>
           <div class="cd-cmd-side">
             <select id="cdApprove" title="${esc(t('cd.approve.title'))}">
               <option value="auto">${t('cd.approve.auto')}</option><option value="ask">${t('cd.approve.ask')}</option></select>
@@ -138,8 +168,10 @@ async function renderConductor() {
       ${digest}
       <div id="cdList">${list}</div>
     </div>
-    <div class="cd-side">${cdPerfHtml(st)}${panel}${log}</div>`;
+    <div class="cd-side">${cdQuotaHtml(CD.q)}${cdTierHtml(CD.q)}${cdPerfHtml(st)}${panel}${log}</div>`;
 
+  if (draft && $('#cdInput')) $('#cdInput').value = draft;
+  renderCdAttachList();
   cdBind();
   for (const id of CD.open) cdLoadDetails(id);
 }
@@ -249,6 +281,7 @@ function cdMissionHtml(m) {
   }
   if (m.status === 'accepted') acts.push(btn('instruct', t('cd.btn.instruct')), btn('view', t('cd.btn.view')));
   if (['failed', 'stopped'].includes(m.status)) acts.push(btn('retry', t('cd.btn.retry')), ...(m.taskId ? [btn('view', t('cd.btn.view'))] : []));
+  if (m.taskId && m.status !== 'passed') acts.push(btn('folder', t('cd.btn.folder')));
   if (!active) acts.push(btn('delete', t('delete'), 'ghost danger'));
   const score = m.score != null ? `<div class="cd-score" title="${esc(t('cd.score'))}"><div style="width:${Math.max(3, m.score)}%" class="${m.score >= 90 ? 'ok' : m.score >= 60 ? 'mid' : 'low'}"></div><span>${m.score}</span></div>` : '';
   const meta = [
@@ -266,6 +299,7 @@ function cdMissionHtml(m) {
         <span class="pill cd-st-${m.status}">${t(`cd.st.${m.status}`)}</span>
       </div>
       ${m.title && m.title !== m.goal ? `<div class="muted cd-goal">${esc(m.goal.slice(0, 200))}</div>` : ''}
+      ${m.attachments?.length ? `<div class="cd-atts">${m.attachments.map(a => `<span class="cd-att-tag">${esc(a.name)}</span>`).join('')}</div>` : ''}
       <div class="cd-stages">${stages}</div>
       ${score}
       ${cdReason(m) ? `<div class="cd-reason">${esc(cdReason(m))}</div>` : ''}
@@ -317,6 +351,11 @@ async function cdLoadDetails(id) {
 function cdBind() {
   const save = async body => { await api('/api/settings', { method: 'POST', body }); await loadState(); renderConductor(); };
   $('#cdOn').onchange = e => save({ conductor: e.target.checked });
+  $('#cdBg') && ($('#cdBg').onchange = e => save({ bgStart: e.target.checked }));
+  document.querySelectorAll('#cdBody details.fold-card').forEach(d => { d.ontoggle = () => localStorage.setItem(`velo.fold.${d.dataset.fold}`, d.open ? '1' : '0'); });
+  $('#cdQRefresh') && ($('#cdQRefresh').onclick = async e => { e.target.disabled = true; e.target.textContent = t('q.refreshing'); await cdQuotas(true); renderConductor(); });
+  $('#cdCodexModel') && ($('#cdCodexModel').onchange = async e => { await save({ codexModel: e.target.value }); CD.qAt = 0; });
+  $('#cdLocalWriter') && ($('#cdLocalWriter').onchange = async e => { await save({ localWriter: e.target.value }); CD.qAt = 0; renderConductor(); });
   $('#cdHours').onchange = e => save({ conductorHours: e.target.value });
   $('#cdIdle') && ($('#cdIdle').onchange = e => save({ conductorIdleMinutes: Math.max(1, Math.min(240, +e.target.value || 10)) }));
   $('#cdNa') && ($('#cdNa').onchange = e => save({ conductorNightStart: Math.max(0, Math.min(23, +e.target.value || 0)) }));
@@ -330,10 +369,44 @@ function cdBind() {
   $('#cdExport') && ($('#cdExport').onclick = cdExportReport);
   $('#cdScore').onchange = e => save({ autoApproveScore: Math.max(1, Math.min(10, +e.target.value || 7)) });
   $('#cdSeenBtn') && ($('#cdSeenBtn').onclick = () => { localStorage.setItem('velo.cdSeen', String(Date.now())); renderConductor(); });
+  $('#cdWorkspacesBtn') && ($('#cdWorkspacesBtn').onclick = () => api('/api/workspaces/open', { method: 'POST' }).catch(e => toast(e.message, true)));
   $('#cdSend').onclick = () => cdCommand();
   $('#cdInput').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || !e.shiftKey) && !e.isComposing) { e.preventDefault(); cdCommand(); } });
+  $('#cdInput').addEventListener('paste', e => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files = [];
+    for (const item of items) {
+      if (item.kind === 'file') { const f = item.getAsFile(); if (f) files.push(f); }
+    }
+    if (files.length) { e.preventDefault(); handleCdFiles(files); }
+  });
+  const cdAttachBtn = $('#cdAttachBtn');
+  const cdFileInput = $('#cdFileAttachInput');
+  const cdScreenCapBtn = $('#cdScreenCapBtn');
+  const cdAttachList = $('#cdAttachList');
+  const cdDropZone = $('#cdDropZone');
+  if (cdAttachBtn && cdFileInput) cdAttachBtn.onclick = () => cdFileInput.click();
+  if (cdScreenCapBtn) cdScreenCapBtn.onclick = () => captureScreenTo(CD.attachments, renderCdAttachList);
+  if (cdFileInput) cdFileInput.onchange = e => {
+    if (e.target.files?.length) handleCdFiles(e.target.files);
+    e.target.value = '';
+  };
+  if (cdAttachList) cdAttachList.onclick = e => {
+    const btn = e.target.closest('[data-att-del]');
+    if (btn) { CD.attachments.splice(+btn.dataset.attDel, 1); renderCdAttachList(); }
+  };
+  if (cdDropZone) {
+    cdDropZone.addEventListener('dragover', e => { e.preventDefault(); cdDropZone.classList.add('drag-over'); });
+    cdDropZone.addEventListener('dragleave', e => { e.preventDefault(); cdDropZone.classList.remove('drag-over'); });
+    cdDropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      cdDropZone.classList.remove('drag-over');
+      if (e.dataTransfer.files?.length) handleCdFiles(e.dataTransfer.files);
+    });
+  }
   $('#cdReply').querySelectorAll('[data-confirm]').forEach(b => {
-    b.onclick = () => { const it = CD.pending; CD.pending = null; CD.reply = ''; if (b.dataset.confirm === 'yes' && it) cdCommand(it.text, it.intent); else renderConductor(); };
+    b.onclick = () => { const it = CD.pending; CD.pending = null; CD.reply = ''; if (b.dataset.confirm === 'yes' && it) cdCommand(it.text, it.intent, it.attachments); else renderConductor(); };
   });
   $('#cdList').querySelectorAll('[data-cd]').forEach(b => { b.onclick = () => cdAction(b.dataset.id, b.dataset.cd); });
 }
@@ -348,9 +421,9 @@ async function cdAction(id, act) {
     if (act === 'delete') { if (!confirm(t('cd.confirmDelete', { no: m.no }))) return; await api(`/api/conductor/missions/${id}`, { method: 'DELETE' }); return renderConductor(); }
     let body = {};
     if (act === 'instruct') {
-      const text = await ask(t('cd.instructPrompt'));
-      if (!text?.trim()) return;
-      body = { text };
+      const res = await askWithFiles(t('cd.instructPrompt'));
+      if (!res) return;
+      body = res;
     }
     if (act === 'accept' && !confirm(t(S.st?.storage?.kind === 'drive' ? 'cd.confirmAcceptDrive' : 'cd.confirmAccept', { no: m.no }))) return;
     await api(`/api/conductor/missions/${id}/${act}`, { method: 'POST', body });
@@ -359,22 +432,31 @@ async function cdAction(id, act) {
   } catch (e) { toast(e.message, true); }
 }
 
-async function cdCommand(textArg, intent) {
+async function cdCommand(textArg, intent, attsArg) {
   const input = $('#cdInput');
-  const text = (textArg ?? input.value).trim();
-  if (!text && !intent) return;
+  const text = (textArg ?? input?.value ?? '').trim();
+  const atts = attsArg ?? [...(CD.attachments || [])];
+  if (!text && !intent && !atts.length) return;
   $('#cdSend').disabled = true;
+  if (!textArg && input) input.value = '';
+  CD.reply = esc(t('cd.cmd.sending'));
+  $('#cdReply') && ($('#cdReply').innerHTML = CD.reply, $('#cdReply').classList.remove('hidden'));
   try {
-    const r = await api('/api/conductor/command', { method: 'POST', body: { text, apps: cdAppNames(), intent, projectId: S.project, approve: $('#cdApprove')?.value || 'auto' } });
-    if (!textArg) input.value = '';
+    const r = await api('/api/conductor/command', { method: 'POST', body: { text, apps: cdAppNames(), intent, projectId: S.project, approve: $('#cdApprove')?.value || 'auto', attachments: atts } });
+    if (!textArg && input) input.value = '';
+    if (!attsArg) { CD.attachments = []; renderCdAttachList(); }
     if (r.needConfirm) {
-      CD.pending = { text, intent: r.intent };
+      CD.pending = { text, intent: r.intent, attachments: atts };
       CD.reply = `${esc(cdIntentText(r.intent))}<div class="cd-confirm"><button class="primary small" data-confirm="yes">${t('cd.cmd.yes')}</button><button class="ghost small" data-confirm="no">${t('cd.cmd.no')}</button></div>`;
       return renderConductor();
     }
-    CD.reply = esc(await cdRunClient(r.intent, r.result));
+    CD.reply = esc(await cdRunClient(r.intent, r.result, atts));
     renderConductor();
-  } catch (e) { toast(e.message, true); } finally { const b = $('#cdSend'); if (b) b.disabled = false; }
+  } catch (e) {
+    toast(e.message, true);
+    if (!textArg && input && !input.value) input.value = text; // ส่งไม่สำเร็จ → คืนข้อความให้ ไม่หาย
+    CD.reply = '';
+  } finally { const b = $('#cdSend'); if (b) b.disabled = false; }
 }
 
 function cdIntentText(it) {
@@ -382,7 +464,7 @@ function cdIntentText(it) {
   return t(`cd.intent.${it.action}`, { goal: a.goal || '', name: a.name || '', view: a.view || '', no: a.no || '', text: a.text || '' }) + (it.by && it.by !== 'rule' ? ` · ${t('cd.cmd.by', { by: it.by })}` : '');
 }
 
-async function cdRunClient(it, result) {
+async function cdRunClient(it, result, atts = []) {
   const a = it.args || {};
   switch (it.action) {
     case 'add_mission': return t('cd.say.added', { no: result?.no ?? '?' });
@@ -394,7 +476,7 @@ async function cdRunClient(it, result) {
     }
     case 'open_view': showView(a.view); return t('cd.say.view');
     case 'open_task': if (result?.taskId) { showView('assistant'); await openTask(result.taskId); return t('cd.say.view'); } return t('cd.say.noMission');
-    case 'chat': showView('chat'); $('#input').value = a.text || ''; $('#input').focus(); return t('cd.say.chat');
+    case 'chat': showView('chat'); $('#input').value = a.text || ''; if (atts.length) { S.attachments.push(...atts); renderAttachList(); } $('#input').focus(); return t('cd.say.chat');
     case 'stop_mission': return result ? t('cd.say.stopped', { no: result.no }) : t('cd.say.noMission');
     case 'pause': return t('cd.say.paused');
     case 'resume': return t('cd.say.resumed');
@@ -409,8 +491,8 @@ async function cdRunClient(it, result) {
 function cdTick() {
   clearTimeout(CD.timer);
   const fast = S.view === 'conductor' && !document.hidden;
-  const go = fast && !document.activeElement?.closest?.('#view-conductor input, #view-conductor textarea, #view-conductor select')
-    ? renderConductor() : cdLoad();
+  const busy = document.activeElement?.closest?.('#view-conductor input, #view-conductor textarea, #view-conductor select') || CD.attachments.length || CD.pending;
+  const go = fast && !busy ? renderConductor() : cdLoad();
   Promise.resolve(go).finally(() => { CD.timer = setTimeout(cdTick, fast ? 5000 : 20000); });
 }
 
@@ -419,3 +501,99 @@ $('#cdPauseBtn') && ($('#cdPauseBtn').onclick = async () => {
   renderConductor();
 });
 setTimeout(cdTick, 1500);
+
+// ================= AI และโควตา + ระบบแบ่งงานอัตโนมัติ (2026-11-26) =================
+// ดึงโควตาไม่เกินทุก 30 วิ (หน้านี้วาดใหม่ทุก 5 วิ) — กด "อัปเดต" = ขอตัวเลข Claude ล่าสุดจริง
+async function cdQuotas(force = false) {
+  if (!force && CD.q && Date.now() - CD.qAt < 30_000) return CD.q;
+  try { CD.q = await api('/api/quotas', { method: force ? 'POST' : 'GET' }); CD.qAt = Date.now(); } catch { /* เซิร์ฟเวอร์ยังไม่พร้อม */ }
+  return CD.q;
+}
+
+const cdClock = ts => (ts ? new Date(ts).toLocaleString(S.st?.settings?.uiLang === 'en' ? 'en-GB' : 'th-TH', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const cdWin = mins => (mins === 300 ? t('q.win.5h') : mins === 10080 ? t('q.win.week') : mins === 43200 ? t('q.win.month') : mins ? t('q.win.min', { n: mins }) : '');
+
+function cdBar(label, util, resetsAt) {
+  const pct = Math.max(0, Math.min(100, Math.round((util || 0) * 100)));
+  return `<div class="q-bar">
+      <div class="q-bar-top"><span>${esc(label)}</span><b>${pct}%</b></div>
+      <div class="q-track"><i class="${pct >= 90 ? 'hot' : ''}" style="width:${pct}%"></i></div>
+      ${resetsAt ? `<div class="q-reset">${t('q.resets', { time: cdClock(resetsAt) })}</div>` : ''}
+    </div>`;
+}
+
+function cdAiRow(name, role, x, body) {
+  const st = !x?.ready ? ['off', t('q.st.off')] : x.limitedUntil ? ['limit', t('q.st.limit', { time: cdClock(x.limitedUntil) })] : ['ok', t('q.st.ok')];
+  return `<div class="q-ai">
+      <div class="q-ai-head"><span class="q-dot ${st[0]}"></span><b>${esc(name)}</b><span class="q-state ${st[0]}">${esc(st[1])}</span></div>
+      <div class="q-role">${esc(role)}</div>
+      ${x?.ready ? body : ''}
+    </div>`;
+}
+
+function cdUseLine(u) {
+  if (!u) return '';
+  const parts = [t('q.useToday', { n: u.ok || 0 })];
+  if (u.limit) parts.push(t('q.limitToday', { n: u.limit }));
+  const last = u.lastLimit ? `<div class="q-reset">${t('q.lastLimit', { time: cdClock(u.lastLimit) })}</div>` : '';
+  return `<div class="q-use">${parts.join(' · ')}</div>${last}`;
+}
+
+function cdQuotaHtml(q) {
+  if (!q) return `<div class="card q-card"><h3>${t('q.title')}</h3><div class="muted small-text">${t('q.loading')}</div></div>`;
+  const c = q.claude, g = q.chatgpt;
+  const claudeBody = c.quota
+    ? `${c.quota.fiveHour ? cdBar(t('q.win.5h'), c.quota.fiveHour.util, c.quota.fiveHour.resetsAt) : ''}${c.quota.sevenDay ? cdBar(t('q.win.week'), c.quota.sevenDay.util, c.quota.sevenDay.resetsAt) : ''}<div class="q-asof">${t('q.asof', { time: cdClock(c.quota.ts) })}</div>`
+    : `<div class="q-use">${t('q.noData')}</div>`;
+  const gq = g.quota;
+  const gptBody = gq
+    ? `${gq.primary ? cdBar(cdWin(gq.primary.windowMinutes) || t('q.win.main'), gq.primary.util, gq.primary.resetsAt) : ''}${gq.secondary ? cdBar(cdWin(gq.secondary.windowMinutes), gq.secondary.util, gq.secondary.resetsAt) : ''}
+       <div class="q-asof">${gq.plan ? `${t('q.plan')} ${esc(gq.plan)} · ` : ''}${t('q.asofCodex', { time: cdClock(gq.ts) })}</div>${cdUseLine(g.use)}`
+    : `<div class="q-use">${t('q.noCodexData')}</div>${cdUseLine(g.use)}`;
+  const googleNote = `<div class="q-asof">${t('q.googleNote')}</div>`;
+  const local = q.local;
+  const guard = local.guard;
+  const localBody = `${guard && !guard.localOk ? `<div class="q-use q-yield">${t('q.yield', { why: esc(guard.why) })}</div>` : ''}${guard?.hot ? `<div class="q-use q-yield">${t('q.hot', { why: esc(guard.hotWhy) })}</div>` : ''}<div class="q-use">${t('q.unlimited')} · ${t('q.writer')} <code>${esc(local.writer || '—')}</code></div>
+      ${local.loaded?.length ? `<div class="q-asof">${t('q.loaded')} ${local.loaded.map(m => `${esc(m.id)} (${(m.vram / 1e9).toFixed(1)} GB)`).join(', ')}</div>` : ''}`;
+  const pct = x => `${Math.round((x || 0) * 100)}%`;
+  const mini = [
+    c.quota?.fiveHour || c.quota?.sevenDay ? `Claude ${[c.quota.fiveHour && pct(c.quota.fiveHour.util), c.quota.sevenDay && pct(c.quota.sevenDay.util)].filter(Boolean).join(' / ')}` : '',
+    gq?.primary ? `ChatGPT ${pct(gq.primary.util)}` : '',
+    ...[['Claude', c], ['ChatGPT', g], ['Antigravity', q.agy], ['Gemini API', q.gemini]].filter(([, x]) => x?.limitedUntil).map(([n]) => `${n} ${t('q.limited')}`),
+  ].filter(Boolean);
+  const hot = (c.quota?.sevenDay?.util >= 0.9 || c.quota?.fiveHour?.util >= 0.9 || gq?.primary?.util >= 0.9) || [c, g, q.agy, q.gemini].some(x => x?.limitedUntil);
+  return `<details class="card q-card fold-card" data-fold="quota" ${cdFoldOpen('quota') ? 'open' : ''}>
+      <summary><span class="fold-title">${t('q.title')}</span><span class="fold-mini ${hot ? 'hot' : ''}">${esc(mini.join(' · '))}</span></summary>
+      <div class="q-tools"><button id="cdQRefresh" class="ghost small" title="${esc(t('q.refreshHint'))}">${t('q.refresh')}</button></div>
+      ${cdAiRow('Claude', t('q.role.claude'), c, claudeBody)}
+      ${cdAiRow('ChatGPT', t('q.role.chatgpt'), g, gptBody)}
+      ${cdAiRow('Gemini Pro (Antigravity)', t('q.role.agy'), q.agy, cdUseLine(q.agy.use) + googleNote)}
+      ${cdAiRow('Gemini API', t('q.role.gemini'), q.gemini, cdUseLine(q.gemini.use) + googleNote)}
+      ${cdAiRow(t('q.local'), t('q.role.local'), local, localBody)}
+    </details>`;
+}
+
+function cdTierHtml(q) {
+  const s = S.st?.settings || {};
+  const tiers = ['t1', 't2', 't3'].map((k, i) => `<div class="tier">
+      <div class="tier-head"><span class="tier-no">${i + 1}</span><b>${t(`tier.name.${k}`)}</b></div>
+      <div class="tier-when">${t(`tier.when.${k}`)}</div>
+      <ol class="tier-flow">${t(`tier.flow.${k}`).split('|').map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    </div>`).join('');
+  const gptModels = q?.chatgpt?.models || [];
+  const localModels = q?.local?.models || [];
+  return `<details class="card tier-card fold-card" data-fold="tiers" ${cdFoldOpen('tiers') ? 'open' : ''}>
+      <summary><span class="fold-title">${t('tier.title')}</span><span class="fold-mini">${t('tier.mini')}</span></summary>
+      <div class="tier-how">${t('tier.how')}</div>
+      ${tiers}
+      <div class="tier-fail"><b>${t('tier.fail.title')}</b><span>${t('tier.fail.body')}</span></div>
+      <div class="row"><b>${t('tier.set.gpt')}</b><select id="cdCodexModel" ${gptModels.length ? '' : 'disabled'}>
+        ${gptModels.length ? gptModels.map(m => `<option value="${esc(m)}" ${m === q.chatgpt.model ? 'selected' : ''}>${esc(m)}</option>`).join('') : `<option>${t('q.st.off')}</option>`}</select></div>
+      <div class="row"><b>${t('tier.set.writer')}</b><select id="cdLocalWriter" ${localModels.length ? '' : 'disabled'}>
+        ${localModels.map(m => `<option value="${esc(m)}" ${m === q.local.writer ? 'selected' : ''}>${esc(m)}${/deepseek-r1/i.test(m) ? ` — ${t('tier.notThai')}` : ''}</option>`).join('')}</select></div>
+      <div class="row"><b>${t('tier.set.bar')}</b><span class="muted">${t('tier.set.barNote', { n: s.conductorJudgeMin || 90 })}</span></div>
+    </details>`;
+}
+
+// การ์ดพับได้: ค่าเริ่มต้น = พับไว้ · จำสถานะที่ผู้ใช้เปิด/ปิดไว้
+const cdFoldOpen = key => localStorage.getItem(`velo.fold.${key}`) === '1';

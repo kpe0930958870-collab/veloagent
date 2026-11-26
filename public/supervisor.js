@@ -18,7 +18,6 @@ function supervisorPlanHtml(x) {
 function supervisorReviewHtml(x) {
   const reviews = x.reviews || [];
   const r = reviews.at(-1);
-  const st = S.st?.settings || {};
   let h = `<div class="sv-review">`;
   if (r) {
     h += `<div class="sv-head"><b>${t('sv.reviewTitle', { n: r.round })}</b> <span class="sv-score">${r.score}/100</span>
@@ -32,12 +31,7 @@ function supervisorReviewHtml(x) {
   } else {
     h += `<div class="muted small-text">${t(S.st?.local?.model ? 'sv.waitAuto' : 'sv.noLocal')}</div>`;
   }
-  h += `<div class="as-actions">
-      <button id="svReview" class="small-btn">${t('sv.reviewNow')}</button>
-      ${r && !r.pass && !r.dispatched && r.issues.length ? `<button id="svSend">${t('sv.send')}</button>` : ''}
-    </div>
-    <div class="muted small-text">${t(st.autoRevise !== false ? 'sv.autoOn' : 'sv.autoOff', { n: st.maxRounds || 3 })}</div>
-  </div>`;
+  h += `</div>`; // ไม่มีปุ่มตรวจ/ส่งแก้เอง — ศูนย์คุมงานตรวจและส่งแก้ให้ทุกรอบ
   return h;
 }
 
@@ -61,6 +55,14 @@ function bindSupervisor(x) {
 // ส่งรายการแก้เข้าช่องของตัวสร้างงาน (Terminal / แอปที่ Dock / เว็บ)
 async function dispatchRevision(x, review, verifiedOnly = false) {
   if (!review || SV.dispatching.has(`${x.id}:${review.round}`)) return;
+  // Claude Code: ส่งแก้แบบไม่มีหน้าต่างผ่านศูนย์คุมงาน (รู้ผลแน่นอนว่ารับคำสั่งแล้ว + ตรวจซ้ำเองเมื่อแก้เสร็จ)
+  // เดิมวางข้อความลงช่อง Terminal ซึ่งบางครั้ง Claude Code ไม่รับ แล้วงานค้างรอไฟล์เปลี่ยนไม่รู้จบ (2026-11-25)
+  if (x.plan?.builder === 'claude-code') {
+    SV.dispatching.add(`${x.id}:${review.round}`);
+    const { message } = await api(`/api/tasks/${x.id}/revised`, { method: 'POST', body: { round: review.round, verifiedOnly } });
+    await startAutopilot(x, message);
+    return;
+  }
   const pane = window.velo ? wsFind(x.id, 'build') : null;
   if (!pane) { toast(t('sv.noPane'), true); return; }
   SV.dispatching.add(`${x.id}:${review.round}`);
@@ -88,11 +90,11 @@ function maybeAutoRevise(x) {
     (SV.doneNotified ||= new Set()).add(x.id);
     attention(t('ap.done', { title: x.title }));
   }
-  if (st.autoPilot && r && !r.pass && !r.issues.some(i => i.verified) && !r.dispatched) {
+  if (st.autoPilot && !x.mission && r && !r.pass && !r.issues.some(i => i.verified) && !r.dispatched) {
     const key = `${x.id}:r${r.round}`;
     if (!(SV.asked ||= new Set()).has(key)) { SV.asked.add(key); attention(t('ap.reviewNeedsYou', { title: x.title })); }
   }
-  if (!window.velo || !r || r.pass || r.dispatched || !r.issues.length) return;
+  if (!window.velo || !r || r.pass || r.dispatched || !r.issues.length || x.mission) return; // ศูนย์คุมงานส่งแก้เอง
   if (!Object.keys(x.observe?.files || {}).length) return; // ยังไม่มีไฟล์งาน → ตัวสร้างงานยังไม่เริ่ม ไม่ส่งอะไรเข้าไป
   if (st.autoRevise === false || r.round > (st.maxRounds || 3)) return;
   // ส่งอัตโนมัติเฉพาะเมื่อปัญหายืนยันด้วยโค้ดแล้ว — ถ้ามาจากการตัดสินของโมเดลอย่างเดียว ให้ผู้ใช้กดส่งเอง (กันสั่งแก้ผิดวนซ้ำ)
@@ -201,7 +203,7 @@ function attention(body) { if (window.velo) velo.app.attention('VeloAgent', body
 // หลังวางแผน: แผนผ่านเกณฑ์ → นับถอยหลัง 10 วิแล้วอนุมัติแทน / ไม่ผ่าน → เรียกผู้ใช้มาตรวจ
 function maybeAutoApprove(x) {
   const st = S.st?.settings || {};
-  if (!window.velo || !st.autoPilot || x?.status !== 'awaiting') return;
+  if (!window.velo || !st.autoPilot || x?.status !== 'awaiting' || x.mission) return;
   const r = x.plan?.review;
   const ok = r && r.verdict === 'ok' && r.score >= (st.autoApproveScore || 7) && !(x.plan.questions || []).length;
   if (!ok) {
@@ -241,18 +243,13 @@ renderLocalSettings = async function () {
   const box = $('#localCard');
   if (!box) return;
   const st = S.st.settings;
-  box.insertAdjacentHTML('beforeend', `<div class="row"><b>${t('ap.toggle')}</b><input id="apOn" type="checkbox" ${st.autoPilot ? 'checked' : ''}></div>
-    <div class="row"><b>${t('ap.score')}</b><input id="apScore" type="number" min="1" max="10" value="${st.autoApproveScore || 7}" style="width:80px"></div>
-    <small class="muted">${t('ap.help')}</small>
-    <div class="row"><b>${t('rt.toggle')}</b><input id="rtOn" type="checkbox" ${st.autoRoute !== false ? 'checked' : ''}></div>
+  box.insertAdjacentHTML('beforeend', `<div class="row"><b>${t('rt.toggle')}</b><input id="rtOn" type="checkbox" ${st.autoRoute !== false ? 'checked' : ''}></div>
     <small class="muted">${t('rt.help')}</small>
     <div class="row"><b>${t('es.toggle')}</b><input id="esOn" type="checkbox" ${st.escalate !== false ? 'checked' : ''}></div>
     <small class="muted">${t('es.help', { n: (S.st.supervisorLessons ?? '—') })}</small>`);
   const save = body => api('/api/settings', { method: 'POST', body }).then(loadState);
   $('#rtOn').onchange = e => save({ autoRoute: e.target.checked });
   $('#esOn').onchange = e => save({ escalate: e.target.checked });
-  $('#apOn').onchange = e => save({ autoPilot: e.target.checked });
-  $('#apScore').onchange = e => save({ autoApproveScore: Math.max(1, Math.min(10, +e.target.value || 7)) });
 };
 
 // เฝ้าดูภาพหน้าจอของแอป Gemini จนคำตอบนิ่ง แล้วส่งปุ่มลัดคัดลอกคำตอบล่าสุด (เฉพาะโหมดอัตโนมัติ)
